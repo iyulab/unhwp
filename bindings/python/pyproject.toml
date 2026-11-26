@@ -8,7 +8,7 @@ version = "0.24.0"
 description = "High-performance HWP/HWPX document extraction library"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES"]
 authors = [
     {name = "iyulab", email = "contact@iyulab.com"}
 ]

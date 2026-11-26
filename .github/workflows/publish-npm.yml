@@ -65,11 +65,12 @@ jobs:
 
       - name: Set scoped npm package name
         run: |
-          jq '.name = "@iyulab/unhwp"' unhwp-wasm/pkg/package.json > /tmp/pkg.json
+          # npm packs README and LICENSE on its own; any other file only when `files` names it.
+          jq '.name = "@iyulab/unhwp" | .files += ["THIRD-PARTY-NOTICES"]' unhwp-wasm/pkg/package.json > /tmp/pkg.json
           mv /tmp/pkg.json unhwp-wasm/pkg/package.json
 
-      - name: Copy LICENSE into pkg
-        run: cp LICENSE unhwp-wasm/pkg/
+      - name: Copy LICENSE and third-party notices into pkg
+        run: cp LICENSE THIRD-PARTY-NOTICES unhwp-wasm/pkg/
 
       - name: Publish to npm
         run: wasm-pack publish unhwp-wasm/pkg --access public

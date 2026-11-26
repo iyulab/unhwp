@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every package carries the notices of the crates it links.** The native libraries,
+  command-line archives, Python wheel, NuGet package and npm package are built from Rust
+  crates whose licences require their notices to travel with each copy; none carried them.
+  `THIRD-PARTY-NOTICES` now lists every crate linked for the published targets with its
+  licence text.
+
 ## [0.24.0] - 2026-11-10
 
 ### Changed
