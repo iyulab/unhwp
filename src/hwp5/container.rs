@@ -57,7 +57,7 @@ impl Hwp5Container {
         // `Error::OleContainer` exists for. The whole file is already in memory, so an
         // `io::Error` from this layer never means an I/O problem -- reporting it as
         // `Error::Io` would tell the caller to check their disk.
-        let cfb = CompoundFile::open(cursor)
+        let cfb = super::compound::open(cursor)
             .map_err(|e| Error::OleContainer(format!("cannot read the OLE container: {e}")))?;
         Ok(Self {
             cfb: RefCell::new(cfb),

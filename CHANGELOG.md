@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A small file could make opening an HWP 5.0 document hold hundreds of times its size.** The header
+  of a compound file lists the sectors of its allocation table, each once (MS-CFB 2.5); a file that
+  repeated one thousands of times had that sector read once for every entry before it was refused --
+  34 KB of input held 12 MB, and the ratio grows with the file. A list longer than the file is now
+  refused before any of those sectors is read.
+
 ## [0.24.1] - 2026-11-28
 
 ### Fixed
