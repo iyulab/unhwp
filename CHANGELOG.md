@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-11-28
+
 ### Fixed
 
 - **Every package carries the notices of the crates it links.** The native libraries,
@@ -1028,7 +1030,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `thiserror` for error types
 - `bytes` for buffer handling
 
-[Unreleased]: https://github.com/iyulab/unhwp/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/iyulab/unhwp/compare/v0.24.1...HEAD
+[0.24.1]: https://github.com/iyulab/unhwp/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/iyulab/unhwp/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/iyulab/unhwp/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/iyulab/unhwp/compare/v0.22.0...v0.23.0
