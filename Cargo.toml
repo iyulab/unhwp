@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "unhwp"
-version = "0.24.1"
+version = "0.24.2"
 edition = "2021"
 authors = ["iyulab"]
 description = "A high-performance library for extracting HWP/HWPX documents into structured Markdown"

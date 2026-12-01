@@ -5,7 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.24.2] - 2026-12-02
+
+### Changed
+
+- The command-line updater moves to `self_update` 1.3.4, which verifies release signatures with
+  `ed25519-dalek` 3 and `curve25519-dalek` 5.1. The previous 4.1 release is in the range an advisory
+  published on 2026-11-29 covers (RUSTSEC-2026-0620, an AVX-512 backend that a default build does not
+  enable); the update path no longer links it.
 
 ### Fixed
 
@@ -1038,7 +1045,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `thiserror` for error types
 - `bytes` for buffer handling
 
-[Unreleased]: https://github.com/iyulab/unhwp/compare/v0.24.1...HEAD
+[Unreleased]: https://github.com/iyulab/unhwp/compare/v0.24.2...HEAD
+[0.24.2]: https://github.com/iyulab/unhwp/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/iyulab/unhwp/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/iyulab/unhwp/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/iyulab/unhwp/compare/v0.23.0...v0.23.1

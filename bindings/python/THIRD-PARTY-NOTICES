@@ -6,7 +6,7 @@ Rust crates
 
 The native libraries, command-line tools and WebAssembly packages built from this
 repository link the crates below, for the targets they are published for.
-Generated from the Cargo.lock with SHA-256 40338dd95bee1db0c0cb6b66632d8957f3a333251fa4f797c9e4a62a5bf2d8af.
+Generated from the Cargo.lock with SHA-256 d1cb60e1c5fb6e628e746ff93858e3124ec3631f4d870ff7475f19fc78ac0a07.
 
 ------------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
@@ -3979,10 +3979,10 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  unhwp 0.24.1
-  unhwp 0.24.1
-  unhwp 0.24.1
-  unhwp-cli 0.24.1
+  unhwp 0.24.2
+  unhwp 0.24.2
+  unhwp 0.24.2
+  unhwp-cli 0.24.2
 
 MIT License
 
@@ -4040,7 +4040,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  unhwp-wasm 0.24.1
+  unhwp-wasm 0.24.2
   windows-link 0.2.1
   windows-sys 0.61.2
 
