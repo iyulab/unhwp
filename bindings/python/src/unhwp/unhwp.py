@@ -214,8 +214,9 @@ class RenderOptions:
         image_path_prefix: Prefix of the image paths written in the Markdown.
         table_fallback: What becomes of a table with merged cells, which
             Markdown cannot express: ``"markdown"`` (a Markdown table, a merged
-            cell's text in its first cell) or ``"html"`` (an HTML table with
-            rowspan/colspan).
+            cell's text in its first cell), ``"html"`` (an HTML table with
+            rowspan/colspan) or ``"repeat"`` (a Markdown table with a merged
+            cell's text in every cell it spans, so each row reads on its own).
         max_heading_level: The deepest heading level written (1-6); deeper
             headings take this level.
         include_frontmatter: Write the document's metadata as YAML frontmatter.

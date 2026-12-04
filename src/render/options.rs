@@ -217,4 +217,9 @@ pub enum TableFallback {
     Markdown,
     /// An HTML table that keeps `rowspan` and `colspan`.
     Html,
+    /// A Markdown table in which a merged cell's text is written into every cell it spans,
+    /// so each row reads on its own: a row below a vertical merge still names the group it
+    /// belongs to. For text that is split into rows or chunks before it is read, such as
+    /// search indexes and retrieval for language models.
+    Repeat,
 }

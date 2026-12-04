@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`TableFallback::Repeat`: a Markdown table in which a merged cell's text fills every cell it
+  spans.** With the default, a row under a vertical merge has an empty first cell, so a row read
+  on its own -- a search hit, a chunk handed to a language model -- no longer says which group it
+  belongs to. `Repeat` writes the merged text into each position the merge covers, across rows and
+  columns. Available as `"repeat"` in the FFI options JSON and the Python binding,
+  `TableFallback.Repeat` in the .NET binding, and `--table-mode repeat` on the command line.
+  Tables without merged cells render as before.
+
 ## [0.24.2] - 2026-12-02
 
 ### Changed

@@ -140,7 +140,7 @@ char* unhwp_to_markdown(const UnhwpDocument* doc, uint32_t flags);
  * optional; an absent field keeps its default:
  *
  *   { "image_path_prefix": string,
- *     "table_fallback": "markdown" | "html",
+ *     "table_fallback": "markdown" | "html" | "repeat",
  *     "max_heading_level": number, "include_frontmatter": bool,
  *     "preserve_line_breaks": bool, "include_empty_paragraphs": bool,
  *     "list_marker": string, "paragraph_spacing": bool,
