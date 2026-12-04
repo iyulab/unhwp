@@ -122,7 +122,7 @@ pub const UNHWP_FLAG_NO_ESCAPE: u32 = 16;
 /// ```json
 /// {
 ///   "image_path_prefix": string,
-///   "table_fallback": "markdown" | "html",
+///   "table_fallback": "markdown" | "html" | "repeat",
 ///   "max_heading_level": number,
 ///   "include_frontmatter": bool,
 ///   "preserve_line_breaks": bool,
@@ -160,6 +160,7 @@ struct FfiRenderOptions {
 enum FfiTableFallback {
     Markdown,
     Html,
+    Repeat,
 }
 
 #[derive(serde::Deserialize)]
@@ -193,6 +194,7 @@ impl TryFrom<FfiRenderOptions> for RenderOptions {
             options.table_fallback = match fallback {
                 FfiTableFallback::Markdown => TableFallback::Markdown,
                 FfiTableFallback::Html => TableFallback::Html,
+                FfiTableFallback::Repeat => TableFallback::Repeat,
             };
         }
         if let Some(level) = ffi.max_heading_level {
@@ -935,6 +937,10 @@ mod tests {
             (
                 r#"{"table_fallback": "html"}"#,
                 base().with_table_fallback(TableFallback::Html),
+            ),
+            (
+                r#"{"table_fallback": "repeat"}"#,
+                base().with_table_fallback(TableFallback::Repeat),
             ),
             (
                 r#"{"max_heading_level": 2}"#,

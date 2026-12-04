@@ -240,6 +240,8 @@ enum TableMode {
     Markdown,
     /// HTML tables (for complex layouts)
     Html,
+    /// Markdown tables with a merged cell's text repeated in every cell it spans
+    Repeat,
 }
 
 impl From<TableMode> for TableFallback {
@@ -247,6 +249,7 @@ impl From<TableMode> for TableFallback {
         match mode {
             TableMode::Markdown => TableFallback::Markdown,
             TableMode::Html => TableFallback::Html,
+            TableMode::Repeat => TableFallback::Repeat,
         }
     }
 }

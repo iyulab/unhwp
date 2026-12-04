@@ -711,7 +711,8 @@ impl MarkdownRenderer {
         }
 
         // Render all tables as markdown, including those with rowspan
-        // Rowspan cells are expanded: content appears in first row, subsequent rows get empty cells
+        // Rowspan cells are expanded: content appears in first row, subsequent rows get empty
+        // cells (or repeat it, with `TableFallback::Repeat`)
         self.render_table_markdown_with_rowspan(table, output);
     }
 
@@ -720,27 +721,60 @@ impl MarkdownRenderer {
     /// Each cell is placed at its grid column ([`Table::cell_columns`]); the columns a merge
     /// covers — the tail of a horizontal span, and the columns a vertical span occupies in the
     /// rows below — are empty, so every row is as wide as the table and no value shifts out
-    /// from under its heading.
+    /// from under its heading. With [`TableFallback::Repeat`] those positions repeat the
+    /// merged cell's text instead.
     fn render_table_markdown_with_rowspan(&self, table: &Table, output: &mut String) {
         let total_cols = table.column_count();
         if total_cols == 0 {
             return;
         }
 
-        for (row_idx, (row, cols)) in table.rows.iter().zip(table.cell_columns()).enumerate() {
+        let columns = table.cell_columns();
+
+        // With `TableFallback::Repeat`, every grid position a merge covers carries the text of
+        // the cell that owns it; otherwise only the owning position does.
+        let repeated: Option<Vec<Vec<Option<String>>>> =
+            (self.options.table_fallback == TableFallback::Repeat).then(|| {
+                let mut grid = vec![vec![None; total_cols]; table.rows.len()];
+                for (row_idx, (row, cols)) in table.rows.iter().zip(&columns).enumerate() {
+                    for (cell, &col) in row.cells.iter().zip(cols) {
+                        let text = self.render_cell_content(cell).trim().to_string();
+                        let row_end =
+                            (row_idx + cell.rowspan.max(1) as usize).min(table.rows.len());
+                        let col_end = (col + cell.colspan.max(1) as usize).min(total_cols);
+                        for grid_row in &mut grid[row_idx..row_end] {
+                            for slot in &mut grid_row[col..col_end] {
+                                *slot = Some(text.clone());
+                            }
+                        }
+                    }
+                }
+                grid
+            });
+
+        for (row_idx, (row, cols)) in table.rows.iter().zip(columns).enumerate() {
             let mut slots: Vec<Option<&TableCell>> = vec![None; total_cols];
             for (cell, col) in row.cells.iter().zip(cols) {
                 slots[col] = Some(cell);
             }
 
             let mut row_output = String::from("|");
-            for slot in &slots {
-                match slot {
-                    Some(cell) => {
-                        let text = self.render_cell_content(cell);
-                        row_output.push_str(&format!(" {} |", text.trim()));
+            if let Some(grid) = &repeated {
+                for text in &grid[row_idx] {
+                    match text {
+                        Some(text) => row_output.push_str(&format!(" {text} |")),
+                        None => row_output.push_str(" |"),
                     }
-                    None => row_output.push_str(" |"),
+                }
+            } else {
+                for slot in &slots {
+                    match slot {
+                        Some(cell) => {
+                            let text = self.render_cell_content(cell);
+                            row_output.push_str(&format!(" {} |", text.trim()));
+                        }
+                        None => row_output.push_str(" |"),
+                    }
                 }
             }
             output.push_str(&row_output);
@@ -2209,6 +2243,10 @@ mod table_cell_content_tests {
     }
 
     fn render_rows(rows: Vec<Vec<TableCell>>) -> String {
+        render_rows_with(RenderOptions::default(), rows)
+    }
+
+    fn render_rows_with(options: RenderOptions, rows: Vec<Vec<TableCell>>) -> String {
         let mut doc = Document::new();
         let mut section = Section::new(0);
         let table = Table {
@@ -2225,9 +2263,7 @@ mod table_cell_content_tests {
         };
         section.content.push(Block::Table(table));
         doc.sections.push(section);
-        MarkdownRenderer::new(RenderOptions::default())
-            .render(&doc)
-            .unwrap()
+        MarkdownRenderer::new(options).render(&doc).unwrap()
     }
 
     fn spanned(text: &str, rowspan: u32, colspan: u32) -> TableCell {
@@ -2259,6 +2295,109 @@ mod table_cell_content_tests {
         let rows: Vec<&str> = md.lines().filter(|l| l.starts_with('|')).collect();
         assert_eq!(rows[2], "| | c | d |", "{md}");
         assert_eq!(rows[3], "| e | f | g |", "{md}");
+    }
+
+    fn table_rows(md: &str) -> Vec<&str> {
+        md.lines().filter(|l| l.starts_with('|')).collect()
+    }
+
+    fn repeat() -> RenderOptions {
+        RenderOptions::default().with_table_fallback(TableFallback::Repeat)
+    }
+
+    #[test]
+    fn repeat_writes_a_vertical_merge_into_every_row_it_spans() {
+        let rows = || {
+            vec![
+                vec![TableCell::text("분야"), TableCell::text("사업명")],
+                vec![spanned("교육", 3, 1), TableCell::text("디지털 교과서")],
+                vec![TableCell::text("AI 튜터")],
+                vec![TableCell::text("교원 연수")],
+                vec![TableCell::text("복지"), TableCell::text("돌봄 지원")],
+            ]
+        };
+        let md = render_rows_with(repeat(), rows());
+        assert_eq!(
+            table_rows(&md),
+            [
+                "| 분야 | 사업명 |",
+                "| :--- | :--- |",
+                "| 교육 | 디지털 교과서 |",
+                "| 교육 | AI 튜터 |",
+                "| 교육 | 교원 연수 |",
+                "| 복지 | 돌봄 지원 |",
+            ],
+            "{md}"
+        );
+        // The default still leaves the covered positions empty.
+        assert!(render_rows(rows()).contains("| | AI 튜터 |"));
+    }
+
+    #[test]
+    fn repeat_writes_a_horizontal_merge_into_every_column_it_spans() {
+        let md = render_rows_with(
+            repeat(),
+            vec![
+                vec![TableCell::text("구분"), spanned("2027년", 1, 2)],
+                vec![
+                    TableCell::text(""),
+                    TableCell::text("상반기"),
+                    TableCell::text("하반기"),
+                ],
+                vec![
+                    TableCell::text("예산"),
+                    TableCell::text("10"),
+                    TableCell::text("12"),
+                ],
+            ],
+        );
+        let rows = table_rows(&md);
+        assert_eq!(rows[0], "| 구분 | 2027년 | 2027년 |", "{md}");
+        assert_eq!(rows[3], "| 예산 | 10 | 12 |", "{md}");
+    }
+
+    #[test]
+    fn repeat_fills_a_block_merge_and_keeps_later_cells_in_their_columns() {
+        let md = render_rows_with(
+            repeat(),
+            vec![
+                vec![spanned("A", 2, 2), TableCell::text("b")],
+                vec![TableCell::text("c")],
+                vec![
+                    TableCell::text("d"),
+                    TableCell::text("e"),
+                    TableCell::text("f"),
+                ],
+            ],
+        );
+        let rows = table_rows(&md);
+        assert_eq!(rows[0], "| A | A | b |", "{md}");
+        assert_eq!(rows[2], "| A | A | c |", "{md}");
+        assert_eq!(rows[3], "| d | e | f |", "{md}");
+    }
+
+    #[test]
+    fn repeat_clips_a_span_that_runs_past_the_table() {
+        let md = render_rows_with(
+            repeat(),
+            vec![
+                vec![spanned("A", 5, 1), TableCell::text("b")],
+                vec![TableCell::text("c")],
+            ],
+        );
+        assert_eq!(table_rows(&md).len(), 3, "{md}");
+        assert!(md.contains("| A | c |"), "{md}");
+    }
+
+    #[test]
+    fn repeat_leaves_tables_without_merges_unchanged() {
+        let rows = || {
+            vec![
+                vec![TableCell::text("a"), TableCell::text("b")],
+                vec![TableCell::text("c"), TableCell::text("d")],
+            ]
+        };
+        assert_eq!(render_rows_with(repeat(), rows()), render_rows(rows()));
     }
 
     #[test]

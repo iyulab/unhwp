@@ -441,6 +441,12 @@ let options = RenderOptions::default()
 let markdown = to_markdown_with_options("document.hwp", &options)?;
 ```
 
+A table with merged cells has three renderings. `TableFallback::Markdown` (the default) puts a
+merged cell's text in its first cell and leaves the cells it spans empty; `TableFallback::Html`
+writes an HTML table with `rowspan` and `colspan`; `TableFallback::Repeat` writes a Markdown
+table with the merged cell's text in every cell it spans, so each row reads on its own -- for
+output that is split into rows or chunks before it is read, as in search indexes and retrieval.
+
 ## C# / .NET Integration
 
 unhwp provides C-ABI compatible bindings for seamless integration with C# and .NET applications.
