@@ -129,6 +129,12 @@ internal static class NativeMethods
     public static extern int unhwp_resource_count(IntPtr doc);
 
     /// <summary>
+    /// Whether the document is an HWP distribution document: 1 if it is, 0 if not, -1 on error.
+    /// </summary>
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int unhwp_is_distribution(IntPtr doc);
+
+    /// <summary>
     /// Get the document title.
     /// </summary>
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

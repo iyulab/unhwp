@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`unhwp_is_distribution` tells a distribution document (배포용 문서) from an ordinary one.**
+  Such a document keeps its body encrypted in `ViewText`, and its text and Markdown are the notice in
+  `BodyText` that it needs a newer viewer. The flag was already read from the file header, but no
+  binding could see it: Python's `ParseResult.is_distribution` always returned `False`. It now comes
+  from the document, and C# gains `UnhwpDocument.IsDistribution`.
+
 ## [0.24.2] - 2026-12-02
 
 ### Changed

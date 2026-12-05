@@ -487,6 +487,27 @@ unparser_shared::export_count_getter!(
     }
 );
 
+unparser_shared::export_count_getter!(
+    /// Whether the document is an HWP distribution document (배포용 문서): 1 if it is,
+    /// 0 if not.
+    ///
+    /// A distribution document keeps its body encrypted in `ViewText`; its `BodyText`
+    /// holds only a notice that the document needs a newer viewer, and that notice is
+    /// what the text and Markdown of such a document contain. A caller that indexes
+    /// documents can check this flag to tell that notice from real content.
+    ///
+    /// # Safety
+    ///
+    /// - `doc` must be a valid document handle.
+    /// - Returns -1 on error.
+    LAST_ERROR,
+    unhwp_is_distribution(doc: UnhwpDocument),
+    {
+        let document = &(*doc).inner;
+        Ok(c_int::from(document.metadata.is_distribution))
+    }
+);
+
 unparser_shared::export_optional_string_getter!(
     /// Get the document title.
     ///
@@ -1104,6 +1125,23 @@ mod tests {
             "the sibling libraries use 13 for the same reason"
         );
         assert_ne!(ErrorKind::Render as c_int, ErrorKind::Other as c_int);
+    }
+
+    #[test]
+    fn test_is_distribution_reports_the_document_flag() {
+        let plain = Box::into_raw(Box::new(UnhwpDocument {
+            inner: Document::new(),
+        }));
+        assert_eq!(unsafe { unhwp_is_distribution(plain) }, 0);
+        unsafe { unhwp_free_document(plain) };
+
+        let mut document = Document::new();
+        document.metadata.is_distribution = true;
+        let distribution = Box::into_raw(Box::new(UnhwpDocument { inner: document }));
+        assert_eq!(unsafe { unhwp_is_distribution(distribution) }, 1);
+        unsafe { unhwp_free_document(distribution) };
+
+        assert_eq!(unsafe { unhwp_is_distribution(ptr::null()) }, -1);
     }
 
     /// A null return does not always mean failure: an absent title is not an error.
