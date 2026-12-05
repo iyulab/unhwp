@@ -508,6 +508,13 @@ impl<'a> SectionParser<'a> {
                         buf.clear();
                         let row = self.parse_table_row()?;
                         table.rows.push(row);
+                    } else if name == "caption" {
+                        // The caption is a paragraph list of its own, outside the rows, and
+                        // may hold tables (a colour key drawn as small inline boxes). Read
+                        // here, their rows would join this table and their closing `</hp:tbl>`
+                        // would end it early, leaving the real rows to be read as body text.
+                        buf.clear();
+                        skip_element(&mut self.reader)?;
                     }
                 }
                 Ok(Event::End(e)) => {
@@ -717,6 +724,41 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_table_in_the_caption_does_not_end_the_table() {
+        // Government press releases draw a colour key in the caption as 1x1 inline tables.
+        let key = "<hp:tbl><hp:tr><hp:tc><hp:subList><hp:p><hp:run/></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl>";
+        let row = |a: &str, b: &str| {
+            format!(
+                "<hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>{a}</hp:t></hp:run></hp:p></hp:subList></hp:tc>\
+                 <hp:tc><hp:subList><hp:p><hp:run><hp:t>{b}</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr>"
+            )
+        };
+        let xml = format!(
+            "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:tbl>\
+             <hp:caption><hp:subList><hp:p><hp:run><hp:t>key </hp:t>{key}<hp:t> totals</hp:t></hp:run></hp:p></hp:subList></hp:caption>\
+             {}{}</hp:tbl></hp:run></hp:p></hs:sec>",
+            row("type", "count"),
+            row("total", "8,192"),
+        );
+        let section = parse_section(&xml, 0, &StyleRegistry::new()).expect("section must parse");
+        let tables: Vec<&Table> = section
+            .content
+            .iter()
+            .filter_map(|b| match b {
+                Block::Table(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tables.len(), 1);
+        let cells: Vec<Vec<String>> = tables[0]
+            .rows
+            .iter()
+            .map(|r| r.cells.iter().map(|c| c.plain_text()).collect())
+            .collect();
+        assert_eq!(cells, [["type", "count"], ["total", "8,192"]]);
     }
 
     #[test]
