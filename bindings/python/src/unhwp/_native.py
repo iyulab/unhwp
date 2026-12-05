@@ -161,6 +161,9 @@ _lib.unhwp_section_count.restype = ctypes.c_int
 _lib.unhwp_resource_count.argtypes = [ctypes.c_void_p]
 _lib.unhwp_resource_count.restype = ctypes.c_int
 
+_lib.unhwp_is_distribution.argtypes = [ctypes.c_void_p]
+_lib.unhwp_is_distribution.restype = ctypes.c_int
+
 _lib.unhwp_get_title.argtypes = [ctypes.c_void_p]
 _lib.unhwp_get_title.restype = ctypes.c_void_p
 

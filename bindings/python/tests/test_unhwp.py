@@ -423,6 +423,8 @@ class TestIntegration:
             # after section0.
             assert result.section_count == 2
             assert result.image_count >= 0
+            # Read from the document, not hard-coded: an ordinary file is not one.
+            assert result.is_distribution is False
 
     def test_parse_with_options(self, test_file):
         """Render options apply to a document parsed from a path."""

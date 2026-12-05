@@ -368,11 +368,16 @@ class ParseResult:
 
     @property
     def is_distribution(self) -> bool:
-        """Check if the document is a distribution (protected) document.
+        """Whether the document is an HWP distribution document (배포용 문서).
 
-        Note: Not available in current native API. Always returns False.
+        Its body is encrypted; the text and Markdown hold only the notice that
+        the document needs a newer viewer, not the document's content.
         """
-        return False
+        self._ensure_open()
+        flag = native.lib.unhwp_is_distribution(self._handle)
+        if flag < 0:
+            raise _native_failure(UnhwpError, "Failed to get distribution flag")
+        return flag == 1
 
     @property
     def image_count(self) -> int:
