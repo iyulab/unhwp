@@ -41,6 +41,8 @@ struct SectionParser<'a> {
     styles: &'a StyleRegistry,
     /// How many tables deep the parser is (0 outside any table).
     table_depth: usize,
+    /// How many text boxes deep the parser is (0 outside any text box).
+    text_box_depth: usize,
     /// Counts the section's numbered paragraphs.
     numbering: NumberingState,
 }
@@ -62,6 +64,7 @@ impl<'a> SectionParser<'a> {
             reader,
             styles,
             table_depth: 0,
+            text_box_depth: 0,
             numbering: NumberingState::new(),
         }
     }
@@ -81,13 +84,13 @@ impl<'a> SectionParser<'a> {
                                 style_id: get_attr_u32(&e, "styleIDRef"),
                             };
                             buf.clear();
-                            let (para, tables) = self.parse_paragraph(attrs)?;
+                            let (para, anchored) = self.parse_paragraph(attrs)?;
                             // Don't filter empty paragraphs here — let the renderer
                             // decide based on include_empty_paragraphs option.
                             // This matches HWP5 behavior for consistency.
                             section.content.push(Block::Paragraph(para));
-                            // A table anchored in the paragraph follows it.
-                            section.content.extend(tables.into_iter().map(Block::Table));
+                            // A table or text box anchored in the paragraph follows it.
+                            section.content.extend(anchored);
                         }
                         "tbl" => {
                             buf.clear();
@@ -108,8 +111,9 @@ impl<'a> SectionParser<'a> {
         Ok(())
     }
 
-    /// Parses a <hp:p> paragraph element, returning it with the tables anchored in it.
-    fn parse_paragraph(&mut self, attrs: ParaAttrs) -> Result<(Paragraph, Vec<Table>)> {
+    /// Parses a <hp:p> paragraph element, returning it with the blocks anchored in it: its
+    /// tables, and the paragraphs of its text boxes.
+    fn parse_paragraph(&mut self, attrs: ParaAttrs) -> Result<(Paragraph, Vec<Block>)> {
         // Build paragraph style from references
         let mut para_style = ParagraphStyle::default();
 
@@ -135,8 +139,8 @@ impl<'a> SectionParser<'a> {
         let mut paragraph = Paragraph::with_style(para_style);
         let mut buf = Vec::new();
 
-        // Tables found in runs and controls; the caller places them
-        let mut tables_found: Vec<Table> = Vec::new();
+        // Tables and text boxes found in runs and controls; the caller places them
+        let mut anchored: Vec<Block> = Vec::new();
 
         // Parse paragraph content
         loop {
@@ -150,8 +154,7 @@ impl<'a> SectionParser<'a> {
                                 char_pr_id: get_attr_u32(&e, "charPrIDRef"),
                             };
                             buf.clear();
-                            let run =
-                                self.parse_run(run_attrs, &mut paragraph, &mut tables_found)?;
+                            let run = self.parse_run(run_attrs, &mut paragraph, &mut anchored)?;
                             if !run.text.is_empty() {
                                 paragraph.content.push(InlineContent::Text(run));
                             }
@@ -164,7 +167,7 @@ impl<'a> SectionParser<'a> {
                         "ctrl" => {
                             // Control element (table, image, etc.)
                             buf.clear();
-                            self.parse_control(&mut paragraph, &mut tables_found)?;
+                            self.parse_control(&mut paragraph, &mut anchored)?;
                         }
                         _ => {}
                     }
@@ -195,7 +198,7 @@ impl<'a> SectionParser<'a> {
             }
         }
 
-        Ok((paragraph, tables_found))
+        Ok((paragraph, anchored))
     }
 
     /// Parses a <hp:run> text run element, returning the text run and any images found.
@@ -203,7 +206,7 @@ impl<'a> SectionParser<'a> {
         &mut self,
         attrs: RunAttrs,
         paragraph: &mut Paragraph,
-        tables: &mut Vec<Table>,
+        anchored: &mut Vec<Block>,
     ) -> Result<TextRun> {
         let text_style = attrs
             .char_pr_id
@@ -245,7 +248,14 @@ impl<'a> SectionParser<'a> {
                     } else if name == "tbl" {
                         // Table inside run - parse and collect
                         buf.clear();
-                        tables.extend(self.parse_table()?);
+                        anchored.extend(self.parse_table()?.map(Block::Table));
+                    } else if name == "drawText" || name == "caption" {
+                        // The text of a drawing object (a text box) or the caption of a
+                        // drawing or picture. Its paragraphs have runs of their own: read
+                        // here, the first `</hp:run>` among them would end this run, and text
+                        // after the object in this run would be lost.
+                        buf.clear();
+                        self.parse_text_box(&name, anchored)?;
                     }
                 }
                 Ok(Event::Empty(e)) => {
@@ -318,7 +328,11 @@ impl<'a> SectionParser<'a> {
     /// - fn: Footnotes
     /// - en: Endnotes
     /// - tbl: Tables
-    fn parse_control(&mut self, paragraph: &mut Paragraph, tables: &mut Vec<Table>) -> Result<()> {
+    fn parse_control(
+        &mut self,
+        paragraph: &mut Paragraph,
+        anchored: &mut Vec<Block>,
+    ) -> Result<()> {
         let mut buf = Vec::new();
         let mut in_pic = false;
         let mut pic_floating = false;
@@ -343,7 +357,7 @@ impl<'a> SectionParser<'a> {
                         "tbl" => {
                             // Table inside control - parse and collect
                             buf.clear();
-                            tables.extend(self.parse_table()?);
+                            anchored.extend(self.parse_table()?.map(Block::Table));
                         }
                         "img" if in_pic => {
                             // Look for binaryItemIDRef attribute in <hc:img> element
@@ -482,6 +496,44 @@ impl<'a> SectionParser<'a> {
     }
 
     /// Parses a <hp:tbl> table element.
+    /// Parses the paragraphs of an element that holds a paragraph list -- a `<hp:drawText>`
+    /// (a text box) or a drawing's `<hp:caption>` -- into `anchored`, each followed by what
+    /// it anchors.
+    fn parse_text_box(&mut self, element: &str, anchored: &mut Vec<Block>) -> Result<()> {
+        // A text box nested past the bound is skipped, as a table is.
+        if self.text_box_depth >= MAX_TABLE_NESTING {
+            return skip_element(&mut self.reader);
+        }
+        self.text_box_depth += 1;
+        let result = self.parse_text_box_inner(element, anchored);
+        self.text_box_depth -= 1;
+        result
+    }
+
+    fn parse_text_box_inner(&mut self, element: &str, anchored: &mut Vec<Block>) -> Result<()> {
+        let mut buf = Vec::new();
+        loop {
+            match self.reader.read_event_into(&mut buf) {
+                Ok(Event::Start(e)) if get_local_name(&e) == "p" => {
+                    let attrs = ParaAttrs {
+                        para_pr_id: get_attr_u32(&e, "paraPrIDRef"),
+                        style_id: get_attr_u32(&e, "styleIDRef"),
+                    };
+                    buf.clear();
+                    let (para, inner) = self.parse_paragraph(attrs)?;
+                    anchored.push(Block::Paragraph(para));
+                    anchored.extend(inner);
+                }
+                Ok(Event::End(e)) if get_local_name_end(&e) == element => break,
+                Ok(Event::Eof) => break,
+                Err(e) => return Err(crate::error::Error::XmlParse(e.to_string())),
+                _ => {}
+            }
+            buf.clear();
+        }
+        Ok(())
+    }
+
     fn parse_table(&mut self) -> Result<Option<Table>> {
         // A table nested past the bound is skipped, not read: the recursion over a hostile
         // document's element nesting stays finite.
@@ -583,12 +635,18 @@ impl<'a> SectionParser<'a> {
                             style_id: get_attr_u32(&e, "styleIDRef"),
                         };
                         buf.clear();
-                        let (para, tables) = self.parse_paragraph(para_attrs)?;
+                        let (para, anchored) = self.parse_paragraph(para_attrs)?;
                         // Don't filter empty paragraphs here — renderer handles it.
                         // This matches HWP5 cell parsing behavior.
                         paragraphs.push(para);
-                        // A table anchored in a cell's paragraph is nested in the cell.
-                        nested_tables.extend(tables);
+                        // A table anchored in a cell's paragraph is nested in the cell; a text
+                        // box's paragraphs follow the paragraph that anchors them.
+                        for block in anchored {
+                            match block {
+                                Block::Paragraph(p) => paragraphs.push(p),
+                                Block::Table(t) => nested_tables.push(t),
+                            }
+                        }
                     }
                 }
                 Ok(Event::Empty(e)) => {
@@ -717,6 +775,66 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A rectangle holding a text box with `text`, as Hancom writes one (abridged).
+    fn text_box(text: &str) -> String {
+        format!(
+            "<hp:rect><hp:drawText><hp:subList><hp:p><hp:run><hp:t>{text}</hp:t></hp:run></hp:p>\
+             </hp:subList></hp:drawText><hp:shapeComment>box</hp:shapeComment></hp:rect>"
+        )
+    }
+
+    fn paragraph_texts(blocks: &[Block]) -> Vec<String> {
+        blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Paragraph(p) => Some(p.plain_text()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn text_after_a_text_box_in_the_same_run_is_kept() {
+        // A label box anchored in the middle of a word, as in a government press release.
+        let xml = format!(
+            "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:t>특성 고</hp:t>{}<hp:t>려 실무 연계</hp:t></hp:run></hp:p>\
+             <hp:p><hp:run><hp:t>next</hp:t></hp:run></hp:p></hs:sec>",
+            text_box("붙임 1")
+        );
+        let section = parse_section(&xml, 0, &StyleRegistry::new()).expect("section must parse");
+        assert_eq!(
+            paragraph_texts(&section.content),
+            ["특성 고려 실무 연계", "붙임 1", "next"]
+        );
+    }
+
+    #[test]
+    fn text_after_a_captioned_drawing_in_the_same_run_is_kept() {
+        let xml = "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:t>before </hp:t><hp:rect>\
+            <hp:drawText><hp:subList><hp:p><hp:run><hp:t>label</hp:t></hp:run></hp:p></hp:subList></hp:drawText>\
+            <hp:caption side=\"RIGHT\"><hp:subList><hp:p><hp:run><hp:t>caption</hp:t></hp:run></hp:p></hp:subList></hp:caption>\
+            </hp:rect><hp:t>after</hp:t></hp:run></hp:p></hs:sec>";
+        let section = parse_section(xml, 0, &StyleRegistry::new()).expect("section must parse");
+        assert_eq!(
+            paragraph_texts(&section.content),
+            ["before after", "label", "caption"]
+        );
+    }
+
+    #[test]
+    fn a_text_box_in_a_cell_adds_paragraphs_to_the_cell() {
+        let xml = format!(
+            "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:tbl><hp:tr><hp:tc><hp:subList>\
+             <hp:p><hp:run><hp:t>a</hp:t>{}<hp:t>b</hp:t></hp:run></hp:p>\
+             </hp:subList></hp:tc></hp:tr></hp:tbl></hp:run></hp:p></hs:sec>",
+            text_box("box")
+        );
+        let section = parse_section(&xml, 0, &StyleRegistry::new()).expect("section must parse");
+        let cell = &table_of(&section).rows[0].cells[0];
+        let texts: Vec<String> = cell.content.iter().map(|p| p.plain_text()).collect();
+        assert_eq!(texts, ["ab", "box"]);
     }
 
     #[test]

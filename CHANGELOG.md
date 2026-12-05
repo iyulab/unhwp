@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **HWPX text after a text box or a captioned drawing in the same run is kept.** A text box
+  (`<hp:drawText>`) and a drawing's caption hold paragraphs with runs of their own; the first of
+  their `</hp:run>` ended the run that anchors the drawing, so the rest of its text was lost and the
+  box's text was glued into the sentence (`특성 고붙임 1 - 3 - 2`, then nothing). Their paragraphs
+  are now read as paragraphs of their own, after the paragraph that anchors them (in a table cell,
+  as paragraphs of the cell), as tables anchored in a paragraph already are.
+
 ## [0.24.2] - 2026-12-02
 
 ### Changed
