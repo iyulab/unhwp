@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **An HWPX table whose caption holds a table is read whole.** Government press releases draw a
+  colour key in a table's caption as small inline tables. The caption was not skipped, so the key's
+  row joined the table and its closing `</hp:tbl>` ended the table early: the table came out empty and
+  its real rows as loose paragraphs, one per line of each cell. The caption is now skipped as a whole.
+
 ## [0.24.2] - 2026-12-02
 
 ### Changed
