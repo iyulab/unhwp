@@ -755,6 +755,34 @@ mod tests {
     use super::*;
     use crate::model::InlineContent;
 
+    #[test]
+    fn a_picture_caption_keeps_the_following_run_and_paragraph() {
+        let xml = r#"<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section"
+            xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"
+            xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core"><hp:p>
+          <hp:run><hp:t>도서관은 겨울에도 </hp:t></hp:run>
+          <hp:run><hp:pic textWrap="SQUARE"><hc:img binaryItemIDRef="BIN0001"/>
+            <hp:pos treatAsChar="0"/><hp:caption side="BOTTOM"><hp:subList>
+              <hp:p><hp:run><hp:t>그림 1. 야간 개관 안내</hp:t></hp:run></hp:p>
+            </hp:subList></hp:caption></hp:pic></hp:run>
+          <hp:run><hp:t>저녁까지 문을 연다.</hp:t></hp:run></hp:p>
+          <hp:p><hp:run><hp:t>안내문은 입구에 있다.</hp:t></hp:run></hp:p></hs:sec>"#;
+        let section = parse_section(xml, 0, &StyleRegistry::new()).expect("section must parse");
+        let [Block::Paragraph(host), Block::Paragraph(caption), Block::Paragraph(next)] =
+            section.content.as_slice()
+        else {
+            panic!("expected the host, caption and next paragraph");
+        };
+        assert_eq!(host.plain_text(), "도서관은 겨울에도 저녁까지 문을 연다.");
+        assert!(matches!(
+            host.content.as_slice(),
+            [InlineContent::Text(_), InlineContent::Image(image), InlineContent::Text(_)]
+                if image.id == "BIN0001"
+        ));
+        assert_eq!(caption.plain_text(), "그림 1. 야간 개관 안내");
+        assert_eq!(next.plain_text(), "안내문은 입구에 있다.");
+    }
+
     /// Collects the text of every `InlineContent::Text` run in the first
     /// paragraph of a parsed section, preserving order.
     fn run_texts(xml: &str) -> Vec<String> {
