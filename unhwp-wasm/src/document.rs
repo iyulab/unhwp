@@ -38,6 +38,13 @@ impl HwpDocument {
         self.inner.sections.len() as u32
     }
 
+    /// Whether the document is an HWP distribution document (배포용 문서). Its body is
+    /// encrypted; its text and Markdown hold only the notice that it needs a newer viewer.
+    #[wasm_bindgen(js_name = isDistribution)]
+    pub fn is_distribution(&self) -> bool {
+        self.inner.metadata.is_distribution
+    }
+
     #[wasm_bindgen(js_name = paragraphCount)]
     pub fn paragraph_count(&self) -> u32 {
         self.inner.paragraph_count() as u32

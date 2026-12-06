@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Such a document keeps its body encrypted in `ViewText`, and its text and Markdown are the notice in
   `BodyText` that it needs a newer viewer. The flag was already read from the file header, but no
   binding could see it: Python's `ParseResult.is_distribution` always returned `False`. It now comes
-  from the document, and C# gains `UnhwpDocument.IsDistribution`.
-  (#10, @RionHwang0)
+  from the document, C# gains `UnhwpDocument.IsDistribution`, and the WebAssembly package
+  `isDistribution()`. (#10, @RionHwang0)
 
 ### Fixed
 

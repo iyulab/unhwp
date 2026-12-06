@@ -334,6 +334,24 @@ public class IntegrationTests
     }
 
     [Fact]
+    public void IsDistribution_IsFalseForAnOrdinaryDocument()
+    {
+        using var doc = UnhwpDocument.ParseFile(GetTestFile());
+
+        // The native getter answers 1, 0 or -1; an ordinary document is 0, not an error.
+        Assert.False(doc.IsDistribution);
+    }
+
+    [Fact]
+    public void IsDistribution_ThrowsOnADisposedDocument()
+    {
+        var doc = UnhwpDocument.ParseFile(GetTestFile());
+        doc.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => doc.IsDistribution);
+    }
+
+    [Fact]
     public void ToMarkdown_ReturnsNonEmptyString()
     {
         var testFile = GetTestFile();
