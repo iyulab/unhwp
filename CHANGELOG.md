@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first of their `</hp:run>`: the rest of the run was lost, and the paragraph could end early. A run
   now ends at its own closing tag, whatever its objects hold; their text stays out of the run, as
   before.
+- **A line break inside HWPX text was dropped, joining the lines** (`현황 및 특성2. C형간염 바로알기`).
+  `<hp:lineBreak/>` is now a line break, as the binary format's line-break character already is, and
+  a picture between two pieces of a run's text stays between them instead of going before the
+  run's text.
 
 ## [0.25.0] - 2026-12-05
 

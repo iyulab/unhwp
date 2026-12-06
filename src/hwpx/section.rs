@@ -4,7 +4,7 @@ use super::xml::{decode_text, resolve_general_ref};
 use crate::error::Result;
 use crate::model::{
     Block, Equation, ImageRef, InlineContent, NumberingState, Paragraph, ParagraphStyle, Section,
-    StyleRegistry, Table, TableCell, TableRow, TextRun, MAX_TABLE_NESTING,
+    StyleRegistry, Table, TableCell, TableRow, TextRun, TextStyle, MAX_TABLE_NESTING,
 };
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -246,6 +246,7 @@ impl<'a> SectionParser<'a> {
                     } else if in_pic && name == "img" {
                         // Look for binaryItemIDRef in <hc:img> element
                         if let Some(id) = get_attr_string(&e, "binaryItemIDRef") {
+                            flush_text(&mut text, &text_style, paragraph);
                             paragraph.content.push(InlineContent::Image(
                                 ImageRef::new(id).floating(pic_floating),
                             ));
@@ -272,6 +273,10 @@ impl<'a> SectionParser<'a> {
                         // Empty text element - skip
                     } else if name == "secPr" {
                         self.note_section_properties(&e);
+                    } else if name == "lineBreak" && ctrl_depth == 0 && run_depth == 0 {
+                        // A line break inside `<hp:t>`: the binary format's 0x0A.
+                        flush_text(&mut text, &text_style, paragraph);
+                        paragraph.content.push(InlineContent::LineBreak);
                     } else if name == "tab" && ctrl_depth == 0 && run_depth == 0 {
                         // <hp:tab/> is a layout tab (often a TOC leader between a title
                         // and its page number). Markdown has no tab concept, so emit a
@@ -281,6 +286,7 @@ impl<'a> SectionParser<'a> {
                     } else if in_pic && name == "img" {
                         // Look for binaryItemIDRef in <hc:img/> element
                         if let Some(id) = get_attr_string(&e, "binaryItemIDRef") {
+                            flush_text(&mut text, &text_style, paragraph);
                             paragraph.content.push(InlineContent::Image(
                                 ImageRef::new(id).floating(pic_floating),
                             ));
@@ -773,6 +779,19 @@ fn skip_element(reader: &mut Reader<&[u8]>) -> Result<()> {
     Ok(())
 }
 
+/// Moves the text gathered so far in a run into `paragraph` as a run of its own, so that what
+/// comes next in the run -- a line break, a picture -- keeps its place after it.
+fn flush_text(text: &mut String, style: &TextStyle, paragraph: &mut Paragraph) {
+    if !text.is_empty() {
+        paragraph
+            .content
+            .push(InlineContent::Text(TextRun::with_style(
+                std::mem::take(text),
+                style.clone(),
+            )));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -826,6 +845,28 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A line break inside `<hp:t>` and a picture between two pieces of a run's text stay where
+    /// they are among the run's text, as the binary format's reader keeps them.
+    #[test]
+    fn a_line_break_and_a_picture_keep_their_place_in_a_run() {
+        let xml = r#"<hs:sec xmlns:hp="x" xmlns:hc="y"><hp:p><hp:run><hp:t>first<hp:lineBreak/>second </hp:t><hp:pic><hc:img binaryItemIDRef="B1"/></hp:pic><hp:t>third</hp:t></hp:run></hp:p></hs:sec>"#;
+        let section = parse_section(xml, 0, &StyleRegistry::new()).expect("section must parse");
+        let [Block::Paragraph(p)] = section.content.as_slice() else {
+            panic!("expected one paragraph");
+        };
+        let shape: Vec<String> = p
+            .content
+            .iter()
+            .map(|c| match c {
+                InlineContent::Text(t) => t.text.clone(),
+                InlineContent::LineBreak => "<br>".to_string(),
+                InlineContent::Image(i) => format!("<img {}>", i.id),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(shape, ["first", "<br>", "second ", "<img B1>", "third"]);
     }
 
     /// A run that anchors an object holding a paragraph list -- a note, a header or footer, a
