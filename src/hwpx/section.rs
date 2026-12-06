@@ -41,8 +41,8 @@ struct SectionParser<'a> {
     styles: &'a StyleRegistry,
     /// How many tables deep the parser is (0 outside any table).
     table_depth: usize,
-    /// How many text boxes deep the parser is (0 outside any text box).
-    text_box_depth: usize,
+    /// How many paragraph lists of objects (text boxes, captions) deep the parser is.
+    paragraph_list_depth: usize,
     /// Counts the section's numbered paragraphs.
     numbering: NumberingState,
 }
@@ -64,7 +64,7 @@ impl<'a> SectionParser<'a> {
             reader,
             styles,
             table_depth: 0,
-            text_box_depth: 0,
+            paragraph_list_depth: 0,
             numbering: NumberingState::new(),
         }
     }
@@ -255,7 +255,7 @@ impl<'a> SectionParser<'a> {
                         // here, the first `</hp:run>` among them would end this run, and text
                         // after the object in this run would be lost.
                         buf.clear();
-                        self.parse_text_box(&name, anchored)?;
+                        self.parse_paragraph_list(&name, anchored)?;
                     }
                 }
                 Ok(Event::Empty(e)) => {
@@ -495,22 +495,25 @@ impl<'a> SectionParser<'a> {
         Ok(text.trim().to_string())
     }
 
-    /// Parses a <hp:tbl> table element.
     /// Parses the paragraphs of an element that holds a paragraph list -- a `<hp:drawText>`
     /// (a text box) or a drawing's `<hp:caption>` -- into `anchored`, each followed by what
     /// it anchors.
-    fn parse_text_box(&mut self, element: &str, anchored: &mut Vec<Block>) -> Result<()> {
-        // A text box nested past the bound is skipped, as a table is.
-        if self.text_box_depth >= MAX_TABLE_NESTING {
+    fn parse_paragraph_list(&mut self, element: &str, anchored: &mut Vec<Block>) -> Result<()> {
+        // A paragraph list nested past the bound is skipped, as a table is.
+        if self.paragraph_list_depth >= MAX_TABLE_NESTING {
             return skip_element(&mut self.reader);
         }
-        self.text_box_depth += 1;
-        let result = self.parse_text_box_inner(element, anchored);
-        self.text_box_depth -= 1;
+        self.paragraph_list_depth += 1;
+        let result = self.parse_paragraph_list_inner(element, anchored);
+        self.paragraph_list_depth -= 1;
         result
     }
 
-    fn parse_text_box_inner(&mut self, element: &str, anchored: &mut Vec<Block>) -> Result<()> {
+    fn parse_paragraph_list_inner(
+        &mut self,
+        element: &str,
+        anchored: &mut Vec<Block>,
+    ) -> Result<()> {
         let mut buf = Vec::new();
         loop {
             match self.reader.read_event_into(&mut buf) {
@@ -534,6 +537,7 @@ impl<'a> SectionParser<'a> {
         Ok(())
     }
 
+    /// Parses a <hp:tbl> table element.
     fn parse_table(&mut self) -> Result<Option<Table>> {
         // A table nested past the bound is skipped, not read: the recursion over a hostile
         // document's element nesting stays finite.
