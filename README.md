@@ -660,6 +660,12 @@ Run benchmarks:
 cargo bench
 ```
 
+## Acknowledgement
+
+본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+(This product was developed with reference to Hancom's published documents on the HWP file
+format.)
+
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.

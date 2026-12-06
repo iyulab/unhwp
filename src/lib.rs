@@ -9,6 +9,9 @@
 //! - **HWPX**: XML-based format using ZIP containers (modern standard)
 //! - **HWP 3.x**: Legacy binary format (with `hwp3` feature)
 //!
+//! 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
+//! (Developed with reference to Hancom's published documents on the HWP file format.)
+//!
 //! ## Quick Start
 //!
 //! ```no_run

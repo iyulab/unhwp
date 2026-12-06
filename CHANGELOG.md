@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the document, C# gains `UnhwpDocument.IsDistribution`, and the WebAssembly package
   `isDistribution()`. (#10, @RionHwang0)
 
+### Documentation
+
+- The README of each package, the crate documentation and the command-line help now carry the
+  statement Hancom's published HWP format documents ask products developed from them to show.
+
 ### Fixed
 
 - **An HWPX table whose caption holds a table is read whole.** Government press releases draw a
