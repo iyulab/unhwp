@@ -218,7 +218,12 @@ impl<'a> SectionParser<'a> {
         let mut buf = Vec::new();
         let mut in_pic = false;
         let mut pic_floating = false; // Whether the current <hp:pic> floats over text
-        let mut in_ctrl = false; // Track if we're inside a control element (to skip formula fields etc.)
+                                      // How many controls deep the reader is: their content (fields, notes, headers and
+                                      // footers, hidden comments) is not this run's text.
+        let mut ctrl_depth = 0usize;
+        // How many runs deep: an object in this run may hold a paragraph list whose runs are its
+        // own (a note, a header), and only this run's own `</hp:run>` ends it.
+        let mut run_depth = 0usize;
         let mut in_text_element = false; // Track if we're inside <hp:t> element
 
         loop {
@@ -231,7 +236,9 @@ impl<'a> SectionParser<'a> {
                         in_text_element = true;
                     } else if name == "ctrl" {
                         // Control element (fieldBegin, fieldEnd, etc.) - skip its content
-                        in_ctrl = true;
+                        ctrl_depth += 1;
+                    } else if name == "run" {
+                        run_depth += 1;
                     } else if name == "pic" {
                         // Start of picture element
                         in_pic = true;
@@ -265,7 +272,7 @@ impl<'a> SectionParser<'a> {
                         // Empty text element - skip
                     } else if name == "secPr" {
                         self.note_section_properties(&e);
-                    } else if name == "tab" && !in_ctrl {
+                    } else if name == "tab" && ctrl_depth == 0 && run_depth == 0 {
                         // <hp:tab/> is a layout tab (often a TOC leader between a title
                         // and its page number). Markdown has no tab concept, so emit a
                         // single space to preserve the word boundary instead of letting
@@ -280,13 +287,15 @@ impl<'a> SectionParser<'a> {
                         }
                     }
                 }
-                Ok(Event::Text(t)) if in_text_element && !in_ctrl => {
+                Ok(Event::Text(t)) if in_text_element && ctrl_depth == 0 && run_depth == 0 => {
                     // Only capture text inside <hp:t> elements, not inside control elements
                     text.push_str(&decode_text(&t));
                 }
                 // Entity references (`&amp;`, `&#NN;`) are separate events in
                 // quick-xml 0.40+; resolve them into the same text buffer.
-                Ok(Event::GeneralRef(r)) if in_text_element && !in_ctrl => {
+                Ok(Event::GeneralRef(r))
+                    if in_text_element && ctrl_depth == 0 && run_depth == 0 =>
+                {
                     text.push_str(&resolve_general_ref(&r));
                 }
                 Ok(Event::End(e)) => {
@@ -294,12 +303,15 @@ impl<'a> SectionParser<'a> {
                     if name == "t" {
                         in_text_element = false;
                     } else if name == "ctrl" {
-                        in_ctrl = false;
+                        ctrl_depth = ctrl_depth.saturating_sub(1);
                     } else if name == "pic" {
                         in_pic = false;
                         pic_floating = false;
                     } else if name == "run" {
-                        break;
+                        if run_depth == 0 {
+                            break;
+                        }
+                        run_depth -= 1;
                     }
                 }
                 Ok(Event::Eof) => break,
@@ -814,6 +826,45 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A run that anchors an object holding a paragraph list -- a note, a header or footer, a
+    /// hidden comment -- goes on after it: the list's own runs do not end it.
+    #[test]
+    fn a_run_goes_on_after_a_control_that_holds_paragraphs() {
+        for (open, close) in [
+            (
+                "<hp:ctrl><hp:footNote number=\"1\">",
+                "</hp:footNote></hp:ctrl>",
+            ),
+            (
+                "<hp:ctrl><hp:endNote number=\"1\">",
+                "</hp:endNote></hp:ctrl>",
+            ),
+            (
+                "<hp:ctrl><hp:header applyPageType=\"BOTH\">",
+                "</hp:header></hp:ctrl>",
+            ),
+            (
+                "<hp:ctrl><hp:footer applyPageType=\"BOTH\">",
+                "</hp:footer></hp:ctrl>",
+            ),
+            (
+                "<hp:ctrl><hp:hiddenComment>",
+                "</hp:hiddenComment></hp:ctrl>",
+            ),
+        ] {
+            let xml = format!(
+                "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:t>before </hp:t>{open}<hp:subList><hp:p>                 <hp:run><hp:t>inside</hp:t></hp:run></hp:p></hp:subList>{close}<hp:t>after</hp:t>                 </hp:run></hp:p><hp:p><hp:run><hp:t>next</hp:t></hp:run></hp:p></hs:sec>"
+            );
+            let section =
+                parse_section(&xml, 0, &StyleRegistry::new()).expect("section must parse");
+            assert_eq!(
+                paragraph_texts(&section.content),
+                ["before after", "next"],
+                "{open}"
+            );
+        }
     }
 
     /// A rectangle holding a text box with `text`, as Hancom writes one (abridged).

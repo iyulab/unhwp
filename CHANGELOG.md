@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are now read as paragraphs of their own, after the paragraph that anchors them (in a table cell,
   as paragraphs of the cell), as tables anchored in a paragraph already are.
   (#9, @RionHwang0)
+- **HWPX text after a footnote, endnote, header, footer or hidden comment in the same run is
+  kept.** Each holds a paragraph list with runs of its own, and the run that anchors it ended at the
+  first of their `</hp:run>`: the rest of the run was lost, and the paragraph could end early. A run
+  now ends at its own closing tag, whatever its objects hold; their text stays out of the run, as
+  before.
 
 ## [0.25.0] - 2026-12-05
 
