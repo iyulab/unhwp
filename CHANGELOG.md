@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An HWPX table whose caption holds a table is read whole.** Government press releases draw a
   colour key in a table's caption as small inline tables. The caption was not skipped, so the key's
   row joined the table and its closing `</hp:tbl>` ended the table early: the table came out empty and
-  its real rows as loose paragraphs, one per line of each cell. The caption is now skipped as a whole.
+  its real rows as loose paragraphs, one per line of each cell. The caption is now read as a paragraph
+  list, as a picture's caption is: its text -- often the table's title -- comes before the table when
+  the caption is set above or to the left of it, after it otherwise, and the tables in it stay its own.
   (#8, @RionHwang0)
 - **HWPX text after a text box or a captioned drawing in the same run is kept.** A text box
   (`<hp:drawText>`) and a drawing's caption hold paragraphs with runs of their own; the first of

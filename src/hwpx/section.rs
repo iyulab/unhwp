@@ -94,9 +94,7 @@ impl<'a> SectionParser<'a> {
                         }
                         "tbl" => {
                             buf.clear();
-                            if let Some(table) = self.parse_table()? {
-                                section.content.push(Block::Table(table));
-                            }
+                            self.parse_table(&mut section.content)?;
                         }
                         _ => {}
                     }
@@ -256,7 +254,7 @@ impl<'a> SectionParser<'a> {
                     } else if name == "tbl" {
                         // Table inside run - parse and collect
                         buf.clear();
-                        anchored.extend(self.parse_table()?.map(Block::Table));
+                        self.parse_table(anchored)?;
                     } else if name == "drawText" || name == "caption" {
                         // The text of a drawing object (a text box) or the caption of a
                         // drawing or picture. Its paragraphs have runs of their own: read
@@ -375,7 +373,7 @@ impl<'a> SectionParser<'a> {
                         "tbl" => {
                             // Table inside control - parse and collect
                             buf.clear();
-                            anchored.extend(self.parse_table()?.map(Block::Table));
+                            self.parse_table(anchored)?;
                         }
                         "img" if in_pic => {
                             // Look for binaryItemIDRef attribute in <hc:img> element
@@ -555,22 +553,33 @@ impl<'a> SectionParser<'a> {
         Ok(())
     }
 
-    /// Parses a <hp:tbl> table element.
-    fn parse_table(&mut self) -> Result<Option<Table>> {
+    /// Parses a <hp:tbl> table element into `out`: the table, and the paragraphs of its caption
+    /// before it when the caption is set above or to its left, after it otherwise.
+    fn parse_table(&mut self, out: &mut Vec<Block>) -> Result<()> {
         // A table nested past the bound is skipped, not read: the recursion over a hostile
         // document's element nesting stays finite.
         if self.table_depth >= MAX_TABLE_NESTING {
-            skip_element(&mut self.reader)?;
-            return Ok(None);
+            return skip_element(&mut self.reader);
         }
         self.table_depth += 1;
-        let table = self.parse_table_inner();
+        let parsed = self.parse_table_inner();
         self.table_depth -= 1;
-        table.map(Some)
+        let (table, caption, caption_first) = parsed?;
+        if caption_first {
+            out.extend(caption);
+            out.push(Block::Table(table));
+        } else {
+            out.push(Block::Table(table));
+            out.extend(caption);
+        }
+        Ok(())
     }
 
-    fn parse_table_inner(&mut self) -> Result<Table> {
+    /// The table, its caption's blocks, and whether the caption comes first.
+    fn parse_table_inner(&mut self) -> Result<(Table, Vec<Block>, bool)> {
         let mut table = Table::new();
+        let mut caption = Vec::new();
+        let mut caption_first = false;
         let mut buf = Vec::new();
 
         loop {
@@ -585,10 +594,15 @@ impl<'a> SectionParser<'a> {
                     } else if name == "caption" {
                         // The caption is a paragraph list of its own, outside the rows, and
                         // may hold tables (a colour key drawn as small inline boxes). Read
-                        // here, their rows would join this table and their closing `</hp:tbl>`
-                        // would end it early, leaving the real rows to be read as body text.
+                        // as rows, their rows would join this table and their closing
+                        // `</hp:tbl>` would end it early. It is read as paragraphs, as the
+                        // caption of a picture is, set where its `side` puts it.
+                        caption_first = matches!(
+                            get_attr_string(&e, "side").as_deref(),
+                            Some("TOP") | Some("LEFT")
+                        );
                         buf.clear();
-                        skip_element(&mut self.reader)?;
+                        self.parse_paragraph_list("caption", &mut caption)?;
                     }
                 }
                 Ok(Event::End(e)) => {
@@ -609,7 +623,7 @@ impl<'a> SectionParser<'a> {
             table.has_header = true;
         }
 
-        Ok(table)
+        Ok((table, caption, caption_first))
     }
 
     /// Parses a <hp:tr> table row element.
@@ -972,35 +986,71 @@ mod tests {
     fn a_table_in_the_caption_does_not_end_the_table() {
         // Government press releases draw a colour key in the caption as 1x1 inline tables.
         let key = "<hp:tbl><hp:tr><hp:tc><hp:subList><hp:p><hp:run/></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl>";
-        let row = |a: &str, b: &str| {
-            format!(
-                "<hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>{a}</hp:t></hp:run></hp:p></hp:subList></hp:tc>\
-                 <hp:tc><hp:subList><hp:p><hp:run><hp:t>{b}</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr>"
-            )
-        };
-        let xml = format!(
-            "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:tbl>\
-             <hp:caption><hp:subList><hp:p><hp:run><hp:t>key </hp:t>{key}<hp:t> totals</hp:t></hp:run></hp:p></hp:subList></hp:caption>\
-             {}{}</hp:tbl></hp:run></hp:p></hs:sec>",
-            row("type", "count"),
-            row("total", "8,192"),
-        );
-        let section = parse_section(&xml, 0, &StyleRegistry::new()).expect("section must parse");
-        let tables: Vec<&Table> = section
+        let section = parse_section(&captioned_table("", key), 0, &StyleRegistry::new())
+            .expect("section must parse");
+        // The key's boxes are tables of the caption; the table itself keeps its rows.
+        let tables: Vec<Vec<Vec<String>>> = section
             .content
             .iter()
             .filter_map(|b| match b {
-                Block::Table(t) => Some(t),
+                Block::Table(t) => Some(
+                    t.rows
+                        .iter()
+                        .map(|r| r.cells.iter().map(|c| c.plain_text()).collect())
+                        .collect(),
+                ),
                 _ => None,
             })
             .collect();
-        assert_eq!(tables.len(), 1);
-        let cells: Vec<Vec<String>> = tables[0]
-            .rows
-            .iter()
-            .map(|r| r.cells.iter().map(|c| c.plain_text()).collect())
-            .collect();
-        assert_eq!(cells, [["type", "count"], ["total", "8,192"]]);
+        assert!(
+            tables.contains(&vec![
+                vec!["type".to_string(), "count".to_string()],
+                vec!["total".to_string(), "8,192".to_string()]
+            ]),
+            "{tables:?}"
+        );
+        assert!(
+            tables.iter().all(|t| t.len() != 1 || t[0] == [""]),
+            "{tables:?}"
+        );
+    }
+
+    /// A table whose caption, with a `side` of `side`, reads `key {inline} totals`, over the
+    /// rows `type | count` and `total | 8,192`.
+    fn captioned_table(side: &str, inline: &str) -> String {
+        let row = |a: &str, b: &str| {
+            format!(
+                "<hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>{a}</hp:t></hp:run></hp:p></hp:subList></hp:tc>                 <hp:tc><hp:subList><hp:p><hp:run><hp:t>{b}</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr>"
+            )
+        };
+        format!(
+            "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:tbl>             <hp:caption {side}><hp:subList><hp:p><hp:run><hp:t>key </hp:t>{inline}<hp:t> totals</hp:t></hp:run></hp:p></hp:subList></hp:caption>             {}{}</hp:tbl></hp:run></hp:p></hs:sec>",
+            row("type", "count"),
+            row("total", "8,192"),
+        )
+    }
+
+    /// The caption of a table is text of the document: it is read as a paragraph, before the
+    /// table when set above it, after it when set below.
+    #[test]
+    fn a_table_caption_is_a_paragraph_where_its_side_puts_it() {
+        let order = |side: &str| -> Vec<String> {
+            let section = parse_section(&captioned_table(side, ""), 0, &StyleRegistry::new())
+                .expect("section must parse");
+            section
+                .content
+                .iter()
+                .map(|b| match b {
+                    Block::Paragraph(p) => p.plain_text(),
+                    Block::Table(_) => "<table>".to_string(),
+                })
+                .filter(|t| !t.is_empty())
+                .collect()
+        };
+        assert_eq!(order(r#"side="TOP""#), ["key  totals", "<table>"]);
+        assert_eq!(order(r#"side="LEFT""#), ["key  totals", "<table>"]);
+        assert_eq!(order(r#"side="BOTTOM""#), ["<table>", "key  totals"]);
+        assert_eq!(order(""), ["<table>", "key  totals"]);
     }
 
     #[test]
