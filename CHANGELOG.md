@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `<hp:lineBreak/>` is now a line break, as the binary format's line-break character already is, and
   a picture between two pieces of a run's text stays between them instead of going before the
   run's text.
+- **A non-breaking or fixed-width space in HWPX text was dropped, joining the words around it**
+  (`4,076명→8,192명`, `-선거운동`). `<hp:nbSpace/>` and `<hp:fwSpace/>` are now spaces, as the binary
+  format's non-breaking and fixed-width spaces already are.
 
 ## [0.25.0] - 2026-12-05
 

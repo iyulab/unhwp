@@ -271,6 +271,14 @@ impl<'a> SectionParser<'a> {
                         // Empty text element - skip
                     } else if name == "secPr" {
                         self.note_section_properties(&e);
+                    } else if (name == "nbSpace" || name == "fwSpace")
+                        && in_text_element
+                        && ctrl_depth == 0
+                        && run_depth == 0
+                    {
+                        // A non-breaking space and a fixed-width space: the binary format's
+                        // 0x1E and 0x1F, written as a space there too.
+                        text.push(' ');
                     } else if name == "lineBreak" && ctrl_depth == 0 && run_depth == 0 {
                         // A line break inside `<hp:t>`: the binary format's 0x0A.
                         flush_text(&mut text, &text_style, paragraph);
@@ -881,6 +889,15 @@ mod tests {
             })
             .collect();
         assert_eq!(shape, ["first", "<br>", "second ", "<img B1>", "third"]);
+    }
+
+    /// A non-breaking space and a fixed-width space are spaces between words, as the binary
+    /// format's reader writes its 0x1E and 0x1F.
+    #[test]
+    fn a_non_breaking_and_a_fixed_width_space_are_spaces() {
+        let xml = r#"<hs:sec xmlns:hp="x"><hp:p><hp:run><hp:t>【<hp:fwSpace/>선거범죄<hp:nbSpace/>유형별】</hp:t></hp:run></hp:p></hs:sec>"#;
+        let section = parse_section(xml, 0, &StyleRegistry::new()).expect("section must parse");
+        assert_eq!(paragraph_texts(&section.content), ["【 선거범죄 유형별】"]);
     }
 
     /// A run that anchors an object holding a paragraph list -- a note, a header or footer, a
