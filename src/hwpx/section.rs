@@ -241,7 +241,7 @@ impl<'a> SectionParser<'a> {
                         // Start of picture element
                         in_pic = true;
                         pic_floating = is_floating_pic(&e);
-                    } else if in_pic && name == "img" {
+                    } else if in_pic && ctrl_depth == 0 && name == "img" {
                         // Look for binaryItemIDRef in <hc:img> element
                         if let Some(id) = get_attr_string(&e, "binaryItemIDRef") {
                             flush_text(&mut text, &text_style, paragraph);
@@ -251,11 +251,13 @@ impl<'a> SectionParser<'a> {
                         }
                     } else if name == "secPr" {
                         self.note_section_properties(&e);
-                    } else if name == "tbl" {
-                        // Table inside run - parse and collect
+                    } else if name == "tbl" && ctrl_depth == 0 {
+                        // Table inside run - parse and collect. A table inside a control (a
+                        // header or footer, a note) belongs to that control, not to the body;
+                        // the depth counters step over its runs like any other content there.
                         buf.clear();
                         self.parse_table(anchored)?;
-                    } else if name == "drawText" || name == "caption" {
+                    } else if (name == "drawText" || name == "caption") && ctrl_depth == 0 {
                         // The text of a drawing object (a text box) or the caption of a
                         // drawing or picture. Its paragraphs have runs of their own: read
                         // here, the first `</hp:run>` among them would end this run, and text
@@ -289,7 +291,7 @@ impl<'a> SectionParser<'a> {
                         // single space to preserve the word boundary instead of letting
                         // the surrounding text collapse together (e.g. `재고관리1`).
                         text.push(' ');
-                    } else if in_pic && name == "img" {
+                    } else if in_pic && ctrl_depth == 0 && name == "img" {
                         // Look for binaryItemIDRef in <hc:img/> element
                         if let Some(id) = get_attr_string(&e, "binaryItemIDRef") {
                             flush_text(&mut text, &text_style, paragraph);
@@ -898,6 +900,47 @@ mod tests {
         let xml = r#"<hs:sec xmlns:hp="x"><hp:p><hp:run><hp:t>【<hp:fwSpace/>선거범죄<hp:nbSpace/>유형별】</hp:t></hp:run></hp:p></hs:sec>"#;
         let section = parse_section(xml, 0, &StyleRegistry::new()).expect("section must parse");
         assert_eq!(paragraph_texts(&section.content), ["【 선거범죄 유형별】"]);
+    }
+
+    /// A header's or footer's picture is part of the page, not of the paragraph that anchors the
+    /// control: it stays out of the body, as the control's text does.
+    #[test]
+    fn a_picture_in_a_footer_is_not_in_the_body() {
+        let xml = r#"<hs:sec xmlns:hp="x" xmlns:hc="y"><hp:p><hp:run><hp:ctrl><hp:footer><hp:subList><hp:p><hp:run><hp:pic><hc:img binaryItemIDRef="LOGO"/></hp:pic><hp:t>page</hp:t></hp:run></hp:p></hp:subList></hp:footer></hp:ctrl><hp:t>body</hp:t></hp:run></hp:p></hs:sec>"#;
+        let section = parse_section(xml, 0, &StyleRegistry::new()).expect("section must parse");
+        let [Block::Paragraph(p)] = section.content.as_slice() else {
+            panic!("expected one paragraph");
+        };
+        assert!(
+            !p.content
+                .iter()
+                .any(|c| matches!(c, InlineContent::Image(_))),
+            "{:?}",
+            p.content
+        );
+        assert_eq!(p.plain_text(), "body");
+    }
+
+    /// A table, a text box and a picture's caption inside a footer belong to the footer:
+    /// none of their text or pictures reaches the body, and the run goes on after it.
+    #[test]
+    fn a_table_and_a_text_box_in_a_footer_are_not_in_the_body() {
+        let xml = r#"<hs:sec xmlns:hp="x" xmlns:hc="y"><hp:p><hp:run><hp:ctrl><hp:footer><hp:subList><hp:p><hp:run><hp:tbl rowCnt="1" colCnt="1"><hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:pic><hc:img binaryItemIDRef="LOGO"/></hp:pic><hp:t>cell</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl><hp:rect><hp:drawText><hp:subList><hp:p><hp:run><hp:t>box</hp:t></hp:run></hp:p></hp:subList></hp:drawText></hp:rect><hp:pic><hc:img binaryItemIDRef="MARK"/><hp:caption side="BOTTOM"><hp:subList><hp:p><hp:run><hp:t>caption</hp:t></hp:run></hp:p></hp:subList></hp:caption></hp:pic></hp:run></hp:p></hp:subList></hp:footer></hp:ctrl><hp:t>body</hp:t></hp:run></hp:p></hs:sec>"#;
+        let section = parse_section(xml, 0, &StyleRegistry::new()).expect("section must parse");
+        let [Block::Paragraph(p)] = section.content.as_slice() else {
+            panic!(
+                "expected only the body paragraph, got {:?}",
+                section.content
+            );
+        };
+        assert!(
+            !p.content
+                .iter()
+                .any(|c| matches!(c, InlineContent::Image(_))),
+            "{:?}",
+            p.content
+        );
+        assert_eq!(p.plain_text(), "body");
     }
 
     /// A run that anchors an object holding a paragraph list -- a note, a header or footer, a
