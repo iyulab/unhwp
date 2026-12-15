@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Footnotes and endnotes in HWPX documents keep their text.** OWPML writes a note as a
+  `hp:footNote` or `hp:endNote` control inside a run, its paragraphs in a paragraph list; the run
+  skipped the control's content, and the control reader knew the notes only by shorter names, so a
+  note's text appeared nowhere. It is now read where the note is referenced and rendered as a
+  footnote. A note whose paragraph list held more than one paragraph, or a table, also
+  kept only up to the end of its first paragraph.
 - **An HWPX table whose caption holds a table is read whole.** Government press releases draw a
   colour key in a table's caption as small inline tables. The caption was not skipped, so the key's
   row joined the table and its closing `</hp:tbl>` ended the table early: the table came out empty and

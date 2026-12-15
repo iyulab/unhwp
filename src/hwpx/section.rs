@@ -223,6 +223,10 @@ impl<'a> SectionParser<'a> {
         // own (a note, a header), and only this run's own `</hp:run>` ends it.
         let mut run_depth = 0usize;
         let mut in_text_element = false; // Track if we're inside <hp:t> element
+                                         // A footnote or endnote (`hp:footNote` / `hp:endNote`) in this run's control: its text,
+                                         // read from its paragraph list, goes in where the note is referenced.
+        let mut in_note = false;
+        let mut note_text = String::new();
 
         loop {
             match self.reader.read_event_into(&mut buf) {
@@ -237,6 +241,11 @@ impl<'a> SectionParser<'a> {
                         ctrl_depth += 1;
                     } else if name == "run" {
                         run_depth += 1;
+                    } else if is_note(&name) && ctrl_depth == 1 && run_depth == 0 {
+                        in_note = true;
+                    } else if name == "subList" && in_note {
+                        buf.clear();
+                        note_text = self.parse_footnote_content()?;
                     } else if name == "pic" {
                         // Start of picture element
                         in_pic = true;
@@ -318,6 +327,14 @@ impl<'a> SectionParser<'a> {
                         in_text_element = false;
                     } else if name == "ctrl" {
                         ctrl_depth = ctrl_depth.saturating_sub(1);
+                    } else if is_note(&name) && in_note {
+                        in_note = false;
+                        if !note_text.is_empty() {
+                            flush_text(&mut text, &text_style, paragraph);
+                            paragraph
+                                .content
+                                .push(InlineContent::Footnote(std::mem::take(&mut note_text)));
+                        }
                     } else if name == "pic" {
                         in_pic = false;
                         pic_floating = false;
@@ -378,8 +395,7 @@ impl<'a> SectionParser<'a> {
                             pic_floating = is_floating_pic(&e);
                         }
                         "eqEdit" | "equation" => in_equation = true,
-                        "fn" | "footnote" => in_footnote = true,
-                        "en" | "endnote" => in_footnote = true, // Treat endnotes like footnotes
+                        name if is_note(name) => in_footnote = true,
                         "tbl" => {
                             // Table inside control - parse and collect
                             buf.clear();
@@ -442,7 +458,7 @@ impl<'a> SectionParser<'a> {
                             }
                             in_equation = false;
                         }
-                        "fn" | "footnote" | "en" | "endnote" => {
+                        name if is_note(name) => {
                             if !footnote_text.is_empty() {
                                 paragraph
                                     .content
@@ -466,19 +482,17 @@ impl<'a> SectionParser<'a> {
         Ok(())
     }
 
-    /// Parses footnote content from subList element.
+    /// Parses footnote content from subList element: the text of all its paragraphs, up to
+    /// the `</hp:subList>` that ends it (one inside it, a table cell's, does not).
     fn parse_footnote_content(&mut self) -> Result<String> {
         let mut text = String::new();
         let mut buf = Vec::new();
-        let mut depth = 1;
+        let mut depth = 1usize;
 
         loop {
             match self.reader.read_event_into(&mut buf) {
                 Ok(Event::Start(e)) => {
-                    let name = get_local_name(&e);
-                    if name == "t" {
-                        // Text element inside footnote paragraph
-                    } else {
+                    if get_local_name(&e) == "subList" {
                         depth += 1;
                     }
                 }
@@ -502,13 +516,11 @@ impl<'a> SectionParser<'a> {
                     text.push_str(&resolve_general_ref(&r));
                 }
                 Ok(Event::End(e)) => {
-                    let name = get_local_name_end(&e);
-                    if name == "subList" {
-                        break;
-                    }
-                    depth -= 1;
-                    if depth == 0 {
-                        break;
+                    if get_local_name_end(&e) == "subList" {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
                     }
                 }
                 Ok(Event::Eof) => break,
@@ -776,6 +788,15 @@ fn is_floating_pic(e: &quick_xml::events::BytesStart) -> bool {
     matches!(
         get_attr_string(e, "textWrap").as_deref(),
         Some("IN_FRONT_OF_TEXT") | Some("BEHIND_TEXT")
+    )
+}
+
+/// Whether an element is a footnote or an endnote: `hp:footNote` / `hp:endNote` in OWPML, and
+/// the short names older writers use.
+fn is_note(name: &str) -> bool {
+    matches!(
+        name,
+        "footNote" | "endNote" | "fn" | "footnote" | "en" | "endnote"
     )
 }
 
@@ -1389,6 +1410,51 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_footnote_and_an_endnote_in_a_run_are_read_where_they_are_referenced() {
+        // OWPML: the note is a control inside a run, its paragraphs in a paragraph list; the
+        // number is an `autoNum` control there. Two paragraphs, the second after a table cell's
+        // own list, are both the note's.
+        let xml = r#"<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p>
+          <hp:run><hp:t>본문 앞</hp:t><hp:ctrl><hp:footNote number="1"><hp:subList>
+            <hp:p><hp:run><hp:ctrl><hp:autoNum num="1" numType="FOOTNOTE"/></hp:ctrl><hp:t>첫 문단</hp:t></hp:run></hp:p>
+            <hp:p><hp:run><hp:t>둘째 문단</hp:t></hp:run></hp:p>
+          </hp:subList></hp:footNote></hp:ctrl><hp:t> 본문 뒤</hp:t></hp:run>
+          <hp:run><hp:ctrl><hp:endNote number="1"><hp:subList><hp:p><hp:run><hp:t>미주</hp:t></hp:run></hp:p></hp:subList></hp:endNote></hp:ctrl></hp:run>
+        </hp:p></hs:sec>"#;
+        assert_eq!(
+            footnote_texts(xml),
+            vec!["첫 문단 둘째 문단".to_string(), "미주".to_string()]
+        );
+        let styles = StyleRegistry::new();
+        let section = parse_section(xml, 0, &styles).unwrap();
+        let Some(Block::Paragraph(para)) = section.content.first() else {
+            panic!("a paragraph");
+        };
+        let order: Vec<String> = para
+            .content
+            .iter()
+            .map(|c| match c {
+                InlineContent::Text(run) => run.text.clone(),
+                InlineContent::Footnote(t) => format!("[{t}]"),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(
+            order,
+            vec!["본문 앞", "[첫 문단 둘째 문단]", " 본문 뒤", "[미주]"]
+        );
+    }
+
+    #[test]
+    fn a_footnote_with_a_table_keeps_the_paragraphs_after_it() {
+        let xml = r#"<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p><hp:ctrl><hp:footNote><hp:subList>
+          <hp:p><hp:run><hp:tbl><hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>셀</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl></hp:run></hp:p>
+          <hp:p><hp:run><hp:t>표 뒤</hp:t></hp:run></hp:p>
+        </hp:subList></hp:footNote></hp:ctrl></hp:p></hs:sec>"#;
+        assert_eq!(footnote_texts(xml), vec!["셀 표 뒤".to_string()]);
     }
 
     #[test]
