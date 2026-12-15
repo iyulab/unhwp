@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   colour key in a table's caption as small inline tables. The caption was not skipped, so the key's
   row joined the table and its closing `</hp:tbl>` ended the table early: the table came out empty and
   its real rows as loose paragraphs, one per line of each cell. The caption is now skipped as a whole.
+  (#8, @RionHwang0)
+- **HWPX text after a text box or a captioned drawing in the same run is kept.** A text box
+  (`<hp:drawText>`) and a drawing's caption hold paragraphs with runs of their own; the first of
+  their `</hp:run>` ended the run that anchors the drawing, so the rest of its text was lost and the
+  box's text was glued into the sentence (`특성 고붙임 1 - 3 - 2`, then nothing). Their paragraphs
+  are now read as paragraphs of their own, after the paragraph that anchors them (in a table cell,
+  as paragraphs of the cell), as tables anchored in a paragraph already are.
+  (#9, @RionHwang0)
 
 ## [0.25.0] - 2026-12-05
 
