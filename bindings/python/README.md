@@ -46,7 +46,7 @@ except ParseError as err:
         print("The file is damaged.")
     elif err.kind in (ErrorKind.UNKNOWN_FORMAT, ErrorKind.UNSUPPORTED_FORMAT):
         print("Not a supported HWP/HWPX document.")
-    elif err.kind in (ErrorKind.ENCRYPTED, ErrorKind.DISTRIBUTION_RESTRICTED):
+    elif err.kind == ErrorKind.ENCRYPTED:
         print("The document cannot be opened without authorization.")
     else:
         # Also the right branch for a reason this build has no name for.
@@ -126,6 +126,9 @@ What `parse()` and `parse_bytes()` return; use it as a context manager or call `
 
 - `markdown`, `text`, `plain_text`, `json` - The document rendered
 - `section_count`, `image_count`, `title`, `author` - About the document
+- `is_distribution` - Whether the file is an HWP 5.0 distribution document (배포용 문서). Its body is
+  encrypted and unhwp does not decrypt it: `markdown` and `text` hold the notice the file carries
+  in its place.
 - `images`, `iter_images()` - Embedded images
 - `get_tables(tsv=False)` - Every table as CSV (RFC 4180), or tab-separated with `tsv=True`, in reading order: `{"section", "index", "text"}` — the section's number (from 1), the table's place among that section's tables (from 1), and the text. A merged cell's text is in its top-left position and the positions it covers are empty, so every record has the same number of fields: `pandas.read_csv(io.StringIO(t["text"]))` reads one.
 

@@ -148,6 +148,9 @@ Implements `IDisposable`; dispose it to release the native document.
 - `Author` - Document author, or null
 - `SectionCount` - Number of sections
 - `ResourceCount` - Number of resources
+- `IsDistribution` - Whether the file is an HWP 5.0 distribution document (배포용 문서). Its body is
+  encrypted and unhwp does not decrypt it: `ToMarkdown` and `ToText` return the notice the file
+  carries in its place.
 
 ### MarkdownOptions Class
 

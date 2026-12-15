@@ -42,7 +42,7 @@ HWP 또는 HWPX 파일 바이트를 파싱합니다. 파싱 실패 시 오류를
 | `sectionCount()` | `number` | 섹션 수 |
 | `paragraphCount()` | `number` | 단락 수 |
 | `toImages()` | `HwpImage[]` | 내장 이미지(리소스 ID 순) |
-| `isDistribution()` | `boolean` | 배포용 문서 여부 — 참이면 본문은 암호화돼 있고 텍스트 · Markdown 에는 «상위 버전 필요» 안내문만 담긴다 |
+| `isDistribution()` | `boolean` | 배포용 문서 여부 — 참이면 본문은 암호화돼 있고(unhwp 는 복호화하지 않는다) 텍스트 · Markdown 에는 «상위 버전 필요» 안내문만 담긴다 |
 
 ### `ParseOptions`
 

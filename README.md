@@ -424,6 +424,14 @@ Its sibling parsers answer this differently, because the formats do: `unpdf` def
 lenient, and `undoc` has no error mode at all. Code that drives all three should not assume a
 shared default.
 
+### Distribution Documents
+
+An HWP 5.0 distribution document (배포용 문서) keeps its body encrypted, and in its place the file
+carries a notice that a newer viewer is needed. unhwp does not decrypt the body: parsing succeeds,
+and the text and Markdown are that notice. Tell the notice from content by the document's flag —
+`document.metadata.is_distribution` in Rust, `unhwp_is_distribution` in C, `is_distribution` in
+Python, `IsDistribution` in .NET and `isDistribution()` in JavaScript.
+
 ### RenderOptions
 
 ```rust
@@ -566,7 +574,6 @@ catch (UnhwpException ex)
             Console.Error.WriteLine("Not a supported HWP/HWPX document.");
             break;
         case UnhwpErrorKind.Encrypted:
-        case UnhwpErrorKind.DistributionRestricted:
             Console.Error.WriteLine("The document cannot be opened without authorization.");
             break;
         default:

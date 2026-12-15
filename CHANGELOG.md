@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The READMEs say what a distribution document (배포용 문서) gives: unhwp does not decrypt its body,
+  the text is the notice the file carries in its place, and the flag tells the two apart. The
+  error-handling examples no longer branch on `DistributionRestricted`, which no call raises, and the
+  Python and .NET API references list `is_distribution` and `IsDistribution`.
 - The README of each package, the crate documentation and the command-line help now carry the
   statement Hancom's published HWP format documents ask products developed from them to show.
 
