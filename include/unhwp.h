@@ -202,6 +202,15 @@ int unhwp_section_count(const UnhwpDocument* doc);
 int unhwp_resource_count(const UnhwpDocument* doc);
 
 /**
+ * Whether the document is an HWP distribution document (배포용 문서). Its body is
+ * encrypted in ViewText; the text and Markdown hold only the notice in BodyText.
+ *
+ * @param doc Document handle
+ * @return 1 if it is, 0 if not, -1 on error
+ */
+int unhwp_is_distribution(const UnhwpDocument* doc);
+
+/**
  * Get the document title.
  *
  * A NULL return with unhwp_last_error_kind() at UNHWP_ERROR_NONE means no title is

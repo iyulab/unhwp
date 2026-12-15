@@ -216,6 +216,22 @@ public class UnhwpDocument : IDisposable
     }
 
     /// <summary>
+    /// Whether the document is an HWP distribution document (배포용 문서). Its body is
+    /// encrypted; the text and Markdown hold only the notice that it needs a newer viewer.
+    /// </summary>
+    public bool IsDistribution
+    {
+        get
+        {
+            ThrowIfDisposed();
+            var flag = NativeMethods.unhwp_is_distribution(_handle);
+            if (flag < 0)
+                throw NativeFailure("Failed to get distribution flag");
+            return flag == 1;
+        }
+    }
+
+    /// <summary>
     /// Get the number of sections in the document.
     /// </summary>
     public int SectionCount
