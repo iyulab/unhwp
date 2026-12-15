@@ -57,7 +57,7 @@ impl Hwp5Container {
         // `Error::OleContainer` exists for. The whole file is already in memory, so an
         // `io::Error` from this layer never means an I/O problem -- reporting it as
         // `Error::Io` would tell the caller to check their disk.
-        let cfb = super::compound::open(cursor)
+        let cfb = CompoundFile::open(cursor)
             .map_err(|e| Error::OleContainer(format!("cannot read the OLE container: {e}")))?;
         Ok(Self {
             cfb: RefCell::new(cfb),
@@ -286,5 +286,31 @@ mod tests {
         // "안녕" in UTF-16LE
         let data = [0x48, 0xC5, 0x55, 0xB1]; // 안(0xC548), 녕(0xB155)
         assert_eq!(decode_utf16le(&data).unwrap(), "안녕");
+    }
+
+    #[test]
+    fn a_difat_sector_filled_with_zeros_is_still_opened() {
+        use std::io::Write;
+        let mut file =
+            cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(Vec::new()))
+                .unwrap();
+        file.create_stream("/Data")
+            .unwrap()
+            .write_all(b"hello compound file")
+            .unwrap();
+        file.flush().unwrap();
+        let mut data = file.into_inner().into_inner();
+        // A DIFAT sector the file does not need, filled with zeros instead of `FREESECT`.
+        let added = (data.len() / 512 - 1) as u32;
+        data.extend([0u8; 508]);
+        data.extend(0xFFFF_FFFEu32.to_le_bytes());
+        data[68..72].copy_from_slice(&added.to_le_bytes());
+        data[72..76].copy_from_slice(&1u32.to_le_bytes());
+        let container = Hwp5Container::from_bytes(data)
+            .unwrap_or_else(|e| panic!("the zeros are filler, not 127 more FAT sectors: {e}"));
+        assert_eq!(
+            container.read_stream_raw("/Data").unwrap(),
+            b"hello compound file"
+        );
     }
 }

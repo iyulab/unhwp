@@ -3,7 +3,6 @@
 //! This module handles parsing of HWP 5.0 documents stored in OLE containers.
 
 mod bodytext;
-mod compound;
 mod container;
 mod docinfo;
 mod header;

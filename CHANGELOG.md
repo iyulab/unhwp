@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The native library, command-line tool and bindings link `serde_json` 1.0.157, outside the range of
   RUSTSEC-2026-0649, -0650 (a stack overflow parsing a `Value` from untrusted input) and -0659;
   `serde` 1.0.230 and `pin-project-lite` 0.2.19 replace releases that were yanked.
+- HWP 5.0 files are opened with `cfb` 0.17, which refuses a DIFAT that lists one FAT sector more than
+  once before reading it again; unhwp's own check of the list's length before opening is gone. Opening
+  a file still takes memory in proportion to the file.
 
 ### Documentation
 
