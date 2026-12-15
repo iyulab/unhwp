@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the document, C# gains `UnhwpDocument.IsDistribution`, and the WebAssembly package
   `isDistribution()`. (#10, @RionHwang0)
 
+### Changed
+
+- The native library, command-line tool and bindings link `serde_json` 1.0.157, outside the range of
+  RUSTSEC-2026-0649, -0650 (a stack overflow parsing a `Value` from untrusted input) and -0659;
+  `serde` 1.0.230 and `pin-project-lite` 0.2.19 replace releases that were yanked.
+
 ### Documentation
 
 - The README of each package, the crate documentation and the command-line help now carry the
