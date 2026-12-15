@@ -64,6 +64,15 @@ struct Cli {
     #[arg(global = false)]
     output: Option<PathBuf>,
 
+    /// Output directory, as `convert -o` takes it -- the same as OUTPUT
+    #[arg(
+        short = 'o',
+        long = "output",
+        value_name = "DIR",
+        conflicts_with = "output"
+    )]
+    output_dir: Option<PathBuf>,
+
     /// Apply text cleanup preset
     #[arg(long, global = true)]
     cleanup: Option<CleanupMode>,
@@ -309,7 +318,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             // Synthesize ConvertArgs with defaults (MD-only, images on)
             let args = ConvertArgs {
                 input,
-                output: cli.output,
+                output: cli.output.or(cli.output_dir),
                 cleanup: cli.cleanup,
                 refine: cli.refine,
                 formats: vec!["md".to_string()],

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`unhwp <file> -o <dir>` works.** Without a subcommand the output directory was taken only as
+  the second argument, and `-o` -- which `convert` takes -- was refused as an unexpected argument. It
+  is now accepted there too; giving both is an error.
 - **`unhwp_is_distribution` tells a distribution document (배포용 문서) from an ordinary one.**
   Such a document keeps its body encrypted in `ViewText`, and its text and Markdown are the notice in
   `BodyText` that it needs a newer viewer. The flag was already read from the file header, but no
