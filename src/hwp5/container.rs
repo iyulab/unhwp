@@ -313,4 +313,59 @@ mod tests {
             b"hello compound file"
         );
     }
+
+    /// An uncompressed stream whose chain of sectors was ended early -- the file cut mid-chain,
+    /// or the chain running into a sector another pointer already reaches -- is a container
+    /// error, not fewer bytes: nothing after the read checks a raw stream's length.
+    #[test]
+    fn a_raw_stream_whose_chain_was_ended_is_not_read_short() {
+        use std::io::Write;
+        let mut file =
+            cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(Vec::new()))
+                .unwrap();
+        file.create_stream("/Big")
+            .unwrap()
+            .write_all(&[b'b'; 8192])
+            .unwrap();
+        file.create_stream("/Other")
+            .unwrap()
+            .write_all(&[b'o'; 4096])
+            .unwrap();
+        file.flush().unwrap();
+        let data = file.into_inner().into_inner();
+        let u32_at = |d: &[u8], at: usize| u32::from_le_bytes(d[at..at + 4].try_into().unwrap());
+        let fat_at = (u32_at(&data, 76) as usize + 1) * 512;
+        let dir_at = (u32_at(&data, 48) as usize + 1) * 512;
+        let name: Vec<u8> = "Big".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let entry = (0..4)
+            .map(|e| dir_at + e * 128)
+            .find(|&at| data[at..at + name.len()] == name[..])
+            .unwrap();
+        let mut chain = vec![u32_at(&data, entry + 116)];
+        while u32_at(&data, fat_at + *chain.last().unwrap() as usize * 4) <= 0xFFFF_FFFA {
+            chain.push(u32_at(&data, fat_at + *chain.last().unwrap() as usize * 4));
+        }
+        assert_eq!(chain.len(), 16, "8 KiB in 512-byte sectors");
+
+        let cut = data[..(chain[8] as usize + 1) * 512].to_vec();
+        let container = Hwp5Container::from_bytes(cut).expect("the directory and FAT are whole");
+        assert!(matches!(
+            container.read_stream_raw("/Big"),
+            Err(Error::OleContainer(_))
+        ));
+
+        let mut crossed = data.clone();
+        let at = fat_at + chain[3] as usize * 4;
+        crossed[at..at + 4].copy_from_slice(&chain[5].to_le_bytes());
+        let container =
+            Hwp5Container::from_bytes(crossed).expect("the directory and FAT are whole");
+        assert!(matches!(
+            container.read_stream_raw("/Big"),
+            Err(Error::OleContainer(_))
+        ));
+        assert_eq!(
+            container.read_stream_raw("/Other").unwrap(),
+            vec![b'o'; 4096]
+        );
+    }
 }
