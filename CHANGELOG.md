@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **`unparser-shared` 0.13.** The errors that name the path they failed on come from its `fs_path`
+  module instead of a copy here; the messages are the same. A build no longer links two
+  versions of `pulldown-cmark-to-cmark`.
+
 ## [0.26.0] - 2026-12-15
 
 ### Added

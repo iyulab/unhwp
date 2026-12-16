@@ -2,7 +2,6 @@
 //!
 //! A command-line tool for extracting content from HWP and HWPX files.
 
-mod output;
 mod writer;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -16,6 +15,7 @@ use unhwp::{
     SectionMarkerStyle, SectionStreamOptions, TableFallback,
 };
 use unparser_shared::cli_update::{self, Tool, UpdateCheck};
+use unparser_shared::fs_path;
 use writer::{MultiFormatWriter, OutputFormat};
 
 /// The subdirectory `convert` extracts images into, relative to its output directory.
@@ -490,12 +490,12 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
             let doc = parse_file(&input)?;
 
-            output::create_dir_all(&output)?;
+            fs_path::create_dir_all(&output)?;
 
             let mut count = 0;
             for (name, resource) in &doc.resources {
                 let path = output.join(name);
-                output::write(&path, &resource.data)?;
+                fs_path::write(&path, &resource.data)?;
                 count += 1;
             }
 
@@ -545,7 +545,7 @@ fn cmd_convert(args: ConvertArgs) -> Result<(), Box<dyn std::error::Error>> {
     };
 
     // Create output directory
-    output::create_dir_all(&output_dir)?;
+    fs_path::create_dir_all(&output_dir)?;
 
     // Resolve formats: --all overrides --formats
     let formats: Vec<OutputFormat> = if args.all {
@@ -733,12 +733,12 @@ fn cmd_convert(args: ConvertArgs) -> Result<(), Box<dyn std::error::Error>> {
             ParseEvent::ResourceExtracted { name, data } => {
                 if let Some(ref dir) = images_dir_clone {
                     let result: io::Result<()> = (|| {
-                        output::create_dir_all(dir)?;
+                        fs_path::create_dir_all(dir)?;
                         // Sanitize resource name to prevent path traversal attacks
                         let safe_name = std::path::Path::new(&name)
                             .file_name()
                             .unwrap_or_else(|| std::ffi::OsStr::new(&name));
-                        output::write(dir.join(safe_name), &data)?;
+                        fs_path::write(dir.join(safe_name), &data)?;
                         Ok(())
                     })();
                     match result {
@@ -863,10 +863,10 @@ fn cmd_tables(
             print!("{}", text.join("\r\n"));
         }
         Some(dir) => {
-            output::create_dir_all(dir)?;
+            fs_path::create_dir_all(dir)?;
             for (section, n, text) in &tables {
                 let name = format!("s{section}-t{n}.{extension}");
-                output::write(dir.join(&name), text)?;
+                fs_path::write(dir.join(&name), text)?;
                 println!("{} {}", "Extracted".green(), name);
             }
             println!(
@@ -882,7 +882,7 @@ fn cmd_tables(
 fn write_output(path: Option<&PathBuf>, content: &str) -> Result<(), Box<dyn std::error::Error>> {
     match path {
         Some(p) => {
-            output::write(p, content)?;
+            fs_path::write(p, content)?;
         }
         None => {
             let stdout = io::stdout();
