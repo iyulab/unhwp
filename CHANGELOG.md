@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`cargo binstall unhwp-cli` installs the release binary** instead of building from source: the package says where
+  each platform's archive is.
+
 ### Changed
 
 - **`unparser-shared` 0.13.** The errors that name the path they failed on come from its `fs_path`

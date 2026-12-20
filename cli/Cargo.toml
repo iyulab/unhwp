@@ -10,6 +10,25 @@ keywords = ["hwp", "hwpx", "cli", "converter"]
 categories = ["command-line-utilities"]
 rust-version = "1.88"
 
+[package.metadata.binstall]
+bin-dir = "{ bin }{ binary-ext }"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/unhwp-linux-x86_64-v{ version }.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/unhwp-linux-x86_64-musl-v{ version }.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/unhwp-macos-x86_64-v{ version }.tar.gz"
+
+[package.metadata.binstall.overrides.aarch64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/unhwp-macos-aarch64-v{ version }.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/unhwp-windows-x86_64-v{ version }.zip"
+pkg-fmt = "zip"
+
 [[bin]]
 name = "unhwp"
 path = "src/main.rs"
