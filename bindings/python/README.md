@@ -188,8 +188,8 @@ opts = unhwp.CleanupOptions(preset="aggressive")
 
 ## Platform Support
 
-- Windows (x64)
-- Linux (x64)
+- Windows (x64, ARM64)
+- Linux (x64, ARM64; glibc and musl)
 - macOS (x64, ARM64)
 
 ## Native library

@@ -176,8 +176,8 @@ A value the library cannot honour, such as a `MaxHeadingLevel` outside 1-6, make
 
 ## Platform Support
 
-- Windows (x64)
-- Linux (x64, glibc and musl)
+- Windows (x64, ARM64)
+- Linux (x64, ARM64; glibc and musl)
 - macOS (x64, ARM64)
 
 ## Target Frameworks

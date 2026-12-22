@@ -110,7 +110,11 @@ unhwp --version
 | Platform | Architecture | File |
 |----------|--------------|------|
 | Windows | x64 | `unhwp-windows-x86_64-{version}.zip` |
+| Windows | ARM64 | `unhwp-windows-aarch64-{version}.zip` |
 | Linux | x64 | `unhwp-linux-x86_64-{version}.tar.gz` |
+| Linux | x64 (musl) | `unhwp-linux-x86_64-musl-{version}.tar.gz` |
+| Linux | ARM64 | `unhwp-linux-aarch64-{version}.tar.gz` |
+| Linux | ARM64 (musl) | `unhwp-linux-aarch64-musl-{version}.tar.gz` |
 | macOS | Intel | `unhwp-macos-x86_64-{version}.tar.gz` |
 | macOS | Apple Silicon | `unhwp-macos-aarch64-{version}.tar.gz` |
 
@@ -478,8 +482,11 @@ Build from source or download from [GitHub Releases](https://github.com/iyulab/u
 | Platform | Archive | Library |
 |----------|---------|---------|
 | Windows x64 | `libunhwp-windows-x86_64-v<version>.zip` | `unhwp.dll` |
+| Windows arm64 | `libunhwp-windows-aarch64-v<version>.zip` | `unhwp.dll` |
 | Linux x64 (glibc) | `libunhwp-linux-x86_64-v<version>.tar.gz` | `libunhwp.so` |
 | Linux x64 (musl) | `libunhwp-linux-x86_64-musl-v<version>.tar.gz` | `libunhwp.so` |
+| Linux arm64 (glibc) | `libunhwp-linux-aarch64-v<version>.tar.gz` | `libunhwp.so` |
+| Linux arm64 (musl) | `libunhwp-linux-aarch64-musl-v<version>.tar.gz` | `libunhwp.so` |
 | macOS x64 | `libunhwp-macos-x86_64-v<version>.tar.gz` | `libunhwp.dylib` |
 | macOS arm64 | `libunhwp-macos-aarch64-v<version>.tar.gz` | `libunhwp.dylib` |
 

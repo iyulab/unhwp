@@ -42,12 +42,15 @@
        source checkout. Guarded with Exists() so a local build or pack does not
        require them. -->
   <ItemGroup>
-    <!-- Windows x64 -->
+    <!-- Windows x64, ARM64 -->
     <None Include="runtimes\win-x64\native\unhwp.dll" Pack="true" PackagePath="runtimes\win-x64\native\" Visible="false" Condition="Exists('runtimes\win-x64\native\unhwp.dll')" />
-    <!-- Linux x64 (glibc) -->
+    <None Include="runtimes\win-arm64\native\unhwp.dll" Pack="true" PackagePath="runtimes\win-arm64\native\" Visible="false" Condition="Exists('runtimes\win-arm64\native\unhwp.dll')" />
+    <!-- Linux x64, ARM64 (glibc) -->
     <None Include="runtimes\linux-x64\native\libunhwp.so" Pack="true" PackagePath="runtimes\linux-x64\native\" Visible="false" Condition="Exists('runtimes\linux-x64\native\libunhwp.so')" />
-    <!-- Linux x64 (musl/Alpine) -->
+    <None Include="runtimes\linux-arm64\native\libunhwp.so" Pack="true" PackagePath="runtimes\linux-arm64\native\" Visible="false" Condition="Exists('runtimes\linux-arm64\native\libunhwp.so')" />
+    <!-- Linux x64, ARM64 (musl/Alpine) -->
     <None Include="runtimes\linux-musl-x64\native\libunhwp.so" Pack="true" PackagePath="runtimes\linux-musl-x64\native\" Visible="false" Condition="Exists('runtimes\linux-musl-x64\native\libunhwp.so')" />
+    <None Include="runtimes\linux-musl-arm64\native\libunhwp.so" Pack="true" PackagePath="runtimes\linux-musl-arm64\native\" Visible="false" Condition="Exists('runtimes\linux-musl-arm64\native\libunhwp.so')" />
     <!-- macOS x64 -->
     <None Include="runtimes\osx-x64\native\libunhwp.dylib" Pack="true" PackagePath="runtimes\osx-x64\native\" Visible="false" Condition="Exists('runtimes\osx-x64\native\libunhwp.dylib')" />
     <!-- macOS ARM64 -->
