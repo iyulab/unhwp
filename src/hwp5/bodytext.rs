@@ -112,24 +112,13 @@ pub fn parse_section(
 
                 // Start new paragraph
                 let para_shape_id = para_shape_id(record);
-                let style_id = u32::from(record.read_u8(PARA_HEADER_STYLE_OFFSET).unwrap_or(0));
 
-                let mut style = styles
+                // The shape the paragraph names is the whole of it: a paragraph of an outline
+                // style whose own shape has no head was taken out of the outline.
+                let style = styles
                     .get_para_style(para_shape_id)
                     .cloned()
                     .unwrap_or_default();
-
-                // A named style (the style ID is an index into the document's styles, not
-                // into its paragraph shapes) brings the outline level of its own paragraph
-                // shape.
-                if let Some(named_shape) = styles
-                    .get_named_style(style_id)
-                    .and_then(|named| styles.get_para_style(named.para_shape_id))
-                {
-                    if named_shape.heading_level > 0 {
-                        style.heading_level = named_shape.heading_level;
-                    }
-                }
 
                 paragraph_context.start_numbered(style, &mut numbering, styles);
                 paragraph_context.base_level = base_level;
@@ -175,7 +164,13 @@ pub fn parse_section(
                 // A section definition names the numbering its outline paragraphs are
                 // counted by.
                 if let Some(id) = outline_numbering_id(record.data()) {
-                    numbering.set_outline_id(id);
+                    let open = paragraph_context
+                        .in_paragraph
+                        .then_some(paragraph_context.style.head.as_ref())
+                        .flatten();
+                    if let Some(label) = numbering.name_outline(id, open, styles) {
+                        paragraph_context.label = Some(label);
+                    }
                 }
             }
 
@@ -211,7 +206,6 @@ pub fn parse_section(
 /// Offsets in a paragraph header (`HWPTAG_PARA_HEADER`): the text length (`u32`) and the
 /// control mask (`u32`) come first, then the paragraph shape (`u16`) and the style (`u8`).
 const PARA_HEADER_SHAPE_OFFSET: usize = 8;
-const PARA_HEADER_STYLE_OFFSET: usize = 10;
 
 /// The paragraph shape a paragraph header names.
 fn para_shape_id(header: &Record) -> u32 {
@@ -1647,7 +1641,7 @@ mod tests {
         let mut styles = numbered_styles();
         // Numbering 2 is what the section's outline paragraphs are counted by.
         styles.register_numbering(2, styles.numbering(1).unwrap().clone());
-        let mut stream = numbered_paragraph(0, 4, "before the definition");
+        let mut stream = numbered_paragraph(0, 4, "holds the definition");
         // The section definition: control ID, properties, gaps, tab, then the numbering.
         let mut secd = b"dces".to_vec();
         secd.extend_from_slice(&[0u8; 14]);
@@ -1658,7 +1652,7 @@ mod tests {
         let section = parse_section(&stream, 0, &styles, &mut 0).unwrap();
         assert_eq!(
             texts(&section),
-            ["before the definition", "1. chapter", "2. next"]
+            ["1. holds the definition", "2. chapter", "3. next"]
         );
     }
 

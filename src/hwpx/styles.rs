@@ -6,8 +6,8 @@
 
 use crate::error::Result;
 use crate::model::{
-    Alignment, HeadKind, ListStyle, NumberLevel, NumberShape, Numbering, ParaHead, ParagraphStyle,
-    StyleRegistry, TextStyle, NUMBERING_LEVELS,
+    outline_heading_level, Alignment, HeadKind, ListStyle, NumberLevel, NumberShape, Numbering,
+    ParaHead, ParagraphStyle, StyleRegistry, TextStyle, NUMBERING_LEVELS,
 };
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -208,8 +208,13 @@ pub fn parse_styles(xml: &str, registry: &mut StyleRegistry) -> Result<()> {
                                     .unwrap_or(0),
                             });
                             // An outline level is a heading level; a number or a bullet is not.
-                            if kind == Some(HeadKind::Outline) && level > 0 {
-                                style.heading_level = (level as u8).min(6);
+                            if let Some(ParaHead {
+                                kind: HeadKind::Outline,
+                                level,
+                                ..
+                            }) = style.head
+                            {
+                                style.heading_level = outline_heading_level(level);
                             }
                         }
                     }

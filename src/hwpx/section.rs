@@ -3,8 +3,8 @@
 use super::xml::{decode_text, resolve_general_ref};
 use crate::error::Result;
 use crate::model::{
-    Block, Equation, ImageRef, InlineContent, NumberingState, Paragraph, ParagraphStyle, Section,
-    StyleRegistry, Table, TableCell, TableRow, TextRun, TextStyle, MAX_TABLE_NESTING,
+    Block, Equation, ImageRef, InlineContent, NumberingState, ParaHead, Paragraph, ParagraphStyle,
+    Section, StyleRegistry, Table, TableCell, TableRow, TextRun, TextStyle, MAX_TABLE_NESTING,
 };
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -22,7 +22,6 @@ pub fn parse_section(xml: &str, section_index: usize, styles: &StyleRegistry) ->
 #[derive(Default)]
 struct ParaAttrs {
     para_pr_id: Option<u32>,
-    style_id: Option<u32>,
 }
 
 /// Extracted run attributes from XML.
@@ -45,6 +44,10 @@ struct SectionParser<'a> {
     paragraph_list_depth: usize,
     /// Counts the section's numbered paragraphs.
     numbering: NumberingState,
+    /// The head of the paragraph being read, until the section's outline numbering is found.
+    open_head: Option<ParaHead>,
+    /// The label that numbering gives the paragraph it is anchored in.
+    late_label: Option<String>,
 }
 
 impl<'a> SectionParser<'a> {
@@ -66,6 +69,8 @@ impl<'a> SectionParser<'a> {
             table_depth: 0,
             paragraph_list_depth: 0,
             numbering: NumberingState::new(),
+            open_head: None,
+            late_label: None,
         }
     }
 
@@ -81,7 +86,6 @@ impl<'a> SectionParser<'a> {
                         "p" => {
                             let attrs = ParaAttrs {
                                 para_pr_id: get_attr_u32(&e, "paraPrIDRef"),
-                                style_id: get_attr_u32(&e, "styleIDRef"),
                             };
                             buf.clear();
                             let (para, anchored) = self.parse_paragraph(attrs)?;
@@ -121,19 +125,12 @@ impl<'a> SectionParser<'a> {
             }
         }
 
-        if let Some(id) = attrs.style_id {
-            if let Some(style) = self.styles.get_para_style(id) {
-                if style.heading_level > 0 {
-                    para_style.heading_level = style.heading_level;
-                }
-            }
-        }
-
         // Counted when the paragraph starts, so a table anchored in it is counted after it.
-        let label = para_style
+        let mut label = para_style
             .head
             .as_ref()
             .and_then(|head| self.numbering.label(head, self.styles));
+        self.open_head = para_style.head;
         let mut paragraph = Paragraph::with_style(para_style);
         let mut buf = Vec::new();
 
@@ -153,6 +150,7 @@ impl<'a> SectionParser<'a> {
                             };
                             buf.clear();
                             let run = self.parse_run(run_attrs, &mut paragraph, &mut anchored)?;
+                            label = self.late_label.take().or(label);
                             if !run.text.is_empty() {
                                 paragraph.content.push(InlineContent::Text(run));
                             }
@@ -359,7 +357,8 @@ impl<'a> SectionParser<'a> {
     /// counted by.
     fn note_section_properties(&mut self, e: &quick_xml::events::BytesStart) {
         if let Some(id) = get_attr_u32(e, "outlineShapeIDRef") {
-            self.numbering.set_outline_id(id);
+            let open = self.open_head.take();
+            self.late_label = self.numbering.name_outline(id, open.as_ref(), self.styles);
         }
     }
 
@@ -558,7 +557,6 @@ impl<'a> SectionParser<'a> {
                 Ok(Event::Start(e)) if get_local_name(&e) == "p" => {
                     let attrs = ParaAttrs {
                         para_pr_id: get_attr_u32(&e, "paraPrIDRef"),
-                        style_id: get_attr_u32(&e, "styleIDRef"),
                     };
                     buf.clear();
                     let (para, inner) = self.parse_paragraph(attrs)?;
@@ -697,7 +695,6 @@ impl<'a> SectionParser<'a> {
                     if name == "p" {
                         let para_attrs = ParaAttrs {
                             para_pr_id: get_attr_u32(&e, "paraPrIDRef"),
-                            style_id: get_attr_u32(&e, "styleIDRef"),
                         };
                         buf.clear();
                         let (para, anchored) = self.parse_paragraph(para_attrs)?;
@@ -1270,8 +1267,9 @@ mod tests {
         let head = |id| styles.get_para_style(id).unwrap().head;
         assert_eq!(head(0), None);
         assert_eq!(head(2).map(|h| (h.level, h.id)), Some((1, 1)));
-        // A numbered paragraph is not a heading; an outline of the first level is not either.
+        // A numbered paragraph is not a heading; an outline of the first level is one.
         assert_eq!(styles.get_para_style(2).unwrap().heading_level, 0);
+        assert_eq!(styles.get_para_style(4).unwrap().heading_level, 1);
     }
 
     #[test]
@@ -1306,6 +1304,29 @@ mod tests {
             section_texts(&xml, &styles),
             ["title", "1. chapter", "2. next"]
         );
+    }
+
+    /// The definition is anchored in the section's first paragraph, which is counted by it too.
+    #[test]
+    fn the_paragraph_that_holds_the_outline_numbering_is_counted_by_it() {
+        let styles = styles_of(HEADER);
+        let xml = format!(
+            "<hs:sec xmlns:hp=\"x\"><hp:p paraPrIDRef=\"4\"><hp:run><hp:secPr outlineShapeIDRef=\"1\"/><hp:t>first</hp:t></hp:run></hp:p>{}</hs:sec>",
+            paragraph_xml(4, "second")
+        );
+        assert_eq!(section_texts(&xml, &styles), ["1. first", "2. second"]);
+    }
+
+    /// The shape a paragraph names is the whole of it: its style only says where it came from.
+    #[test]
+    fn a_paragraph_taken_out_of_the_outline_is_no_heading() {
+        let styles = styles_of(HEADER);
+        let xml = "<hs:sec xmlns:hp=\"x\"><hp:p paraPrIDRef=\"0\" styleIDRef=\"4\"><hp:run><hp:t>plain</hp:t></hp:run></hp:p></hs:sec>";
+        let section = parse_section(xml, 0, &styles).expect("section parses");
+        let Block::Paragraph(p) = &section.content[0] else {
+            panic!("a paragraph")
+        };
+        assert!(!p.style.is_heading());
     }
 
     #[test]

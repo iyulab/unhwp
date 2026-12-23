@@ -5,8 +5,8 @@
 use super::record::{Record, RecordIterator, TagId};
 use crate::error::Result;
 use crate::model::{
-    Alignment, HeadKind, NumberLevel, NumberShape, Numbering, ParaHead, ParagraphStyle,
-    StyleRegistry, TextStyle, NUMBERING_LEVELS,
+    outline_heading_level, Alignment, HeadKind, NumberLevel, NumberShape, Numbering, ParaHead,
+    ParagraphStyle, StyleRegistry, TextStyle, NUMBERING_LEVELS,
 };
 
 // ============================================================================
@@ -434,21 +434,8 @@ fn parse_para_shape(record: &Record) -> Result<ParaShapeData> {
         _ => None,
     };
 
-    // Outline level from Properties1
     let head_shape_type =
         (properties1 >> PARA_PROP1_HEAD_SHAPE_TYPE_SHIFT) & PARA_PROP1_HEAD_SHAPE_TYPE_MASK;
-    let outline_level = if head_shape_type == 1 {
-        // Outline-styled paragraph
-        let level =
-            ((properties1 >> PARA_PROP1_OUTLINE_LEVEL_SHIFT) & PARA_PROP1_OUTLINE_LEVEL_MASK) as u8;
-        if (1..=6).contains(&level) {
-            Some(level) // Levels 1-6 are headings
-        } else {
-            None // Level 0 or 7 are normal text
-        }
-    } else {
-        None // Not an outline style
-    };
 
     // The head the shape gives its paragraphs: an outline, a number or a bullet, at a level,
     // from the definition the shape names (from 1; an outline paragraph is counted by the
@@ -470,6 +457,8 @@ fn parse_para_shape(record: &Record) -> Result<ParaShapeData> {
         level: head_level,
         id: u32::from(numbering_id),
     });
+    // An outline level is a heading level; a number or a bullet is not.
+    let outline_level = (head_shape_type == 1).then(|| outline_heading_level(head_level));
 
     Ok(ParaShapeData {
         alignment,
@@ -897,6 +886,16 @@ mod tests {
         );
         let outline = parse_para_shape(&para_shape_record(1 << 23, 0)).unwrap();
         assert_eq!(outline.head.map(|h| h.kind), Some(HeadKind::Outline));
+        // The outline's levels are stored from 0; the seventh is deeper than headings go.
+        let heading = |stored: u32| {
+            parse_para_shape(&para_shape_record(1 << 23 | stored << 25, 0))
+                .unwrap()
+                .outline_level
+        };
+        assert_eq!(
+            [0, 1, 5, 6].map(heading),
+            [Some(1), Some(2), Some(6), Some(0)]
+        );
         // No head.
         assert_eq!(
             parse_para_shape(&para_shape_record(0, 7)).unwrap().head,

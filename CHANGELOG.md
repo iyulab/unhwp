@@ -22,6 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   module instead of a copy here; the messages are the same. A build no longer links two
   versions of `pulldown-cmark-to-cmark`.
 
+### Fixed
+
+- **Outline headings are at their own level, the first level included.** HWP and HWPX store the outline level counted
+  from 0, and it was read as counted from 1: a paragraph of 개요 1 was no heading, 개요 2 came out as `#`. 개요 1 to 6
+  are now `#` to `######`; the levels below are written as text, as HWP files had them.
+- **The first outline paragraph of a section has its number.** The section's outline numbering is defined inside its
+  first paragraph, which was read before the definition; where that paragraph is itself in the outline it had no
+  number, and every one after it was one short.
+- **A paragraph taken out of the outline is no heading.** A paragraph whose style is an outline style but whose own
+  shape has no head was a heading by its style.
+
 ## [0.26.0] - 2026-12-15
 
 ### Added

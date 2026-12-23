@@ -36,6 +36,17 @@ pub struct ParaHead {
     pub id: u32,
 }
 
+/// The heading level of a paragraph outlined at `level`, counted from 0 as both formats store it
+/// (개요 1 is level 0): 1 to 6. The outline goes deeper than headings do, and there it marks
+/// items (① ②), not titles: 0, no heading.
+pub(crate) fn outline_heading_level(level: u8) -> u8 {
+    if level < 6 {
+        level + 1
+    } else {
+        0
+    }
+}
+
 /// How a counter is written: the number shapes of HWP 5.0 (table 134) and of the HWPX
 /// `numFormat` names, which list them in the same order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -261,6 +272,22 @@ impl NumberingState {
     /// Sets the numbering definition the section's outline paragraphs are counted by.
     pub fn set_outline_id(&mut self, id: u32) {
         self.outline_id = id;
+    }
+
+    /// Takes the section's definition, found inside the paragraph being read, and returns the
+    /// label it gives that paragraph. The definition is anchored in the section's first
+    /// paragraph, so where that one is an outline paragraph itself, its number was not known
+    /// when it started.
+    pub fn name_outline(
+        &mut self,
+        id: u32,
+        open: Option<&ParaHead>,
+        styles: &StyleRegistry,
+    ) -> Option<String> {
+        let unnamed = self.outline_id == 0;
+        self.set_outline_id(id);
+        open.filter(|head| unnamed && head.kind == HeadKind::Outline)
+            .and_then(|head| self.label(head, styles))
     }
 
     /// Counts a paragraph with `head` and returns its head as written -- "1.", "가)", "●" --
