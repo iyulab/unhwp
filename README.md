@@ -691,9 +691,11 @@ What they show unhwp does not do:
 - **Distribution documents (배포용 문서)** keep their body encrypted. unhwp does not decrypt it: what it reads is the
   notice stored in its place, and the document's metadata says it is one (`is_distribution`). kordoc, rhwp-python and
   pyhwp read the body.
-- **One-column boxes are written as text, not as tables.** Press releases draw their title boxes as tables of one
-  cell; a table whose every row is one cell across the whole width has no columns to keep, so unhwp writes its
-  paragraphs. That is the 0.389: a score over all tables counts each such box as a missing table.
+- **Boxes and single rows are written as text, not as tables.** Press releases draw their title boxes, their
+  section headings (`붙임 1 | 행사 개요`) and their release line (`보도시점 | … | 배포 | …`) as tables of one cell or
+  one row. unhwp writes a table of one row as a line of text, its cells separated by spaces, and a table whose every
+  row is one cell across the whole width as its paragraphs. That is the 0.389: a score over all tables counts each of
+  these as a missing table.
 
 ## Performance
 
