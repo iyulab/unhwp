@@ -661,7 +661,39 @@ unhwp maintains document structure during conversion:
 
 ## Benchmarks
 
-We know of no public benchmark for HWP/HWPX documents yet, so none is reported here.
+Two public benchmarks have scored unhwp beside other HWP/HWPX parsers. The figures are theirs, for the versions
+they ran; we have not re-run them. Both are small, recent and each the work of one author.
+
+**[hwp-parser-bench](https://github.com/RionHwang0/hwp-parser-bench)** (results of 2026-12-05, read at `0cd38e8`) —
+unhwp 0.24.2 among nine HWPX and eight HWP entries, on government press releases. Its author has also sent changes to unhwp.
+
+| | unhwp | Best of the others |
+|---|---|---|
+| HWPX, 105 files: text | 100.0 | 100.0 (kordoc) |
+| HWPX: table text | 100.0 | 100.0 (kordoc, pyhwpxlib) |
+| HWPX: table cells | 99.3 | **99.8** (rhwp-python) |
+| HWPX: tables exactly right | **99.5** | 98.8 (rhwp-python) |
+| HWP 5.0, 93 files: text | 98.6 | **99.6** (kordoc) |
+| Median time per file, HWPX / HWP | **2 ms** / **1 ms** | 5 ms / 3 ms |
+
+**[hwp-parse-bench](https://github.com/hall7024/hwp-parse-bench)** (run of 2026-11-13, read at `d3934d6`) — unhwp
+0.23.1 among ten entries, on 22 HWPX press releases and 50 HWP files.
+
+| | unhwp | Best of the others |
+|---|---|---|
+| Text and order (NID), HWPX | 0.995 | **0.999** (kordoc) |
+| Tables of two rows and columns or more (TEDS) | 0.978 | **0.990** (rhwp-python) |
+| All tables (TEDS) | 0.389 | **0.996** (rhwp-python) |
+| Characters of HWP files without an HWPX twin (F1) | **0.999** | **0.999** (pyhwp) |
+
+What they show unhwp does not do:
+
+- **Distribution documents (배포용 문서)** keep their body encrypted. unhwp does not decrypt it: what it reads is the
+  notice stored in its place, and the document's metadata says it is one (`is_distribution`). kordoc, rhwp-python and
+  pyhwp read the body.
+- **One-column boxes are written as text, not as tables.** Press releases draw their title boxes as tables of one
+  cell; a table whose every row is one cell across the whole width has no columns to keep, so unhwp writes its
+  paragraphs. That is the 0.389: a score over all tables counts each such box as a missing table.
 
 ## Performance
 
