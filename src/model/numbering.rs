@@ -187,6 +187,30 @@ impl NumberShape {
     }
 }
 
+/// The character a bullet shows. A bullet taken from a symbol font (Wingdings) is stored as that
+/// font's code in the Private Use Area, U+F000 on, which shows nothing without the font; one with
+/// no counterpart here is still a bullet. A soft hyphen shows nothing in text either.
+fn shown_bullet(stored: char) -> char {
+    match stored {
+        '\u{AD}' => '-',
+        '\u{F06C}' => '●',
+        '\u{F06D}' => '❍',
+        '\u{F06E}' => '■',
+        '\u{F06F}' | '\u{F0A8}' => '□',
+        '\u{F071}' => '❑',
+        '\u{F072}' => '❒',
+        '\u{F075}' => '◆',
+        '\u{F076}' => '❖',
+        '\u{F09E}' => '·',
+        '\u{F0A1}' => '○',
+        '\u{F0A7}' => '▪',
+        '\u{F0D8}' => '➢',
+        '\u{F0FC}' => '✔',
+        '\u{E000}'..='\u{F8FF}' => '•',
+        other => other,
+    }
+}
+
 /// `n` as a Roman numeral, for 1 to 3999.
 fn roman(n: u32, small: bool) -> Option<String> {
     if !(1..=3999).contains(&n) {
@@ -298,7 +322,8 @@ impl NumberingState {
         match head.kind {
             HeadKind::Bullet => {
                 let bullet = styles.bullet(head.id)?;
-                (!bullet.is_whitespace() && bullet != '\0').then(|| bullet.to_string())
+                (!bullet.is_whitespace() && bullet != '\0')
+                    .then(|| shown_bullet(bullet).to_string())
             }
             HeadKind::Number | HeadKind::Outline => {
                 let id = if head.kind == HeadKind::Outline {
@@ -309,6 +334,13 @@ impl NumberingState {
                 let numbering = styles.numbering(id)?;
                 let definition = numbering.levels.get(level)?;
                 let counters = self.counters.entry(id).or_default();
+                // A level passed over on the way down is used by what stands in it: its next
+                // paragraph takes the number after the one shown there.
+                for (above, count) in counters[..level].iter_mut().enumerate() {
+                    if count.is_none() {
+                        *count = numbering.levels.get(above).map(|l| l.start);
+                    }
+                }
                 counters[level] = Some(match counters[level] {
                     Some(count) => count.saturating_add(1),
                     None => definition.start,
@@ -328,7 +360,7 @@ impl NumberingState {
                         Some(d) => {
                             chars.next();
                             let at = d as usize - 1;
-                            // A level above this one that was never counted shows its first number.
+                            // A level below this one is not begun and shows its first number.
                             let shown = numbering
                                 .levels
                                 .get(at)
@@ -491,6 +523,58 @@ mod tests {
             NumberingState::new().label(&number(1, 1), &styles).unwrap(),
             "1.1."
         );
+    }
+
+    /// The labels a document written in the word processor carries where levels are skipped: a
+    /// fourth-level paragraph right under "4." is 4.1.1.1., and the third level it stands in has
+    /// been used, so the next third-level paragraph is 4.1.2.
+    #[test]
+    fn a_skipped_level_counts_as_begun() {
+        let numbering = Numbering {
+            levels: ["^1.", "^1.^2.", "^1.^2.^3.", "^1.^2.^3.^4."]
+                .into_iter()
+                .map(|format| level(NumberShape::Digit, format))
+                .collect(),
+        };
+        let styles = registry_with(1, numbering);
+        let mut state = NumberingState::new();
+        let labels: Vec<String> = [0, 0, 0, 1, 1, 0, 3, 3, 2, 3]
+            .into_iter()
+            .map(|level| state.label(&number(level, 1), &styles).unwrap())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "1.", "2.", "3.", "3.1.", "3.2.", "4.", "4.1.1.1.", "4.1.1.2.", "4.1.2.",
+                "4.1.2.1."
+            ]
+        );
+    }
+
+    #[test]
+    fn a_symbol_font_bullet_is_written_as_the_character_it_shows() {
+        let mut styles = StyleRegistry::new();
+        let mut state = NumberingState::new();
+        for (id, (stored, shown)) in [
+            ('\u{F06C}', "●"),
+            ('\u{F06E}', "■"),
+            ('\u{F09F}', "•"),
+            ('\u{F0FC}', "✔"),
+            ('\u{AD}', "-"),
+            // One the table does not name is still a bullet.
+            ('\u{F0C1}', "•"),
+            ('□', "□"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            styles.register_bullet(id as u32, stored);
+            let head = ParaHead {
+                kind: HeadKind::Bullet,
+                ..number(0, id as u32)
+            };
+            assert_eq!(state.label(&head, &styles).as_deref(), Some(shown));
+        }
     }
 
     #[test]

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A numbering level that was passed over is counted.** A fourth-level paragraph right under `4.` is `4.1.1.1.`, and the
+  next third-level paragraph is `4.1.2.`; it was given `4.1.1.` again, and everything numbered under it followed.
+- **A bullet taken from a symbol font is written as the character it shows** (`●`, `■`, `•`, `✔`, ...). HWP and HWPX store
+  such a bullet as the font's own code in the Private Use Area, which showed as nothing or as a box. One with no
+  counterpart is `•`, and a soft hyphen used as a bullet is `-`.
+
 ## [0.27.0] - 2026-12-24
 
 ### Added
