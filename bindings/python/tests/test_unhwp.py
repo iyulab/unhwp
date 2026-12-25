@@ -234,6 +234,9 @@ _EVERY_OPTION_SECTION = (
     + _paragraph("see [x](y) and a*b*c\ue000")
     + "<hp:p></hp:p>"
     + _paragraph("plain words")
+    + "<hp:p><hp:run><hp:ctrl><hp:header><hp:subList>"
+    + _paragraph("Annual report")
+    + "</hp:subList></hp:header></hp:ctrl></hp:run></hp:p>"
     + '<hp:p><hp:run><hp:pic><hc:img binaryItemIDRef="image1"/></hp:pic></hp:run></hp:p>'
     + "<hp:p><hp:run><hp:tbl>"
     + "<hp:tr>" + _cell("Region and sales", '<hp:cellSpan colSpan="2" rowSpan="1"/>') + "</hp:tr>"
@@ -278,6 +281,7 @@ class TestRenderOptions:
             ({"max_heading_level": 2}, "## ", "### "),
             ({"include_frontmatter": True}, 'title: "Quarterly report"', None),
             ({"include_empty_paragraphs": True}, "\n\n\n\nplain words", None),
+            ({"include_headers_footers": True}, "> *Header: Annual report*", None),
             ({"paragraph_spacing": False}, "plain words\n![image]", None),
             ({"escape_special_chars": False}, "see [x](y) and a*b*c", "\\["),
             ({"section_markers": "comment"}, "<!-- section 1 -->", None),
@@ -309,6 +313,7 @@ class TestRenderOptions:
         "include_frontmatter": "yes",
         "preserve_line_breaks": "yes",
         "include_empty_paragraphs": "yes",
+        "include_headers_footers": "yes",
         "list_marker": "**",
         "paragraph_spacing": "yes",
         "escape_special_chars": "yes",

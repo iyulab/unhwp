@@ -50,6 +50,7 @@ public class MarkdownOptionsTests
         + Paragraph("see [x](y) and a*b*c\uE000")
         + "<hp:p></hp:p>"
         + Paragraph("plain words")
+        + $"<hp:p><hp:run><hp:ctrl><hp:header><hp:subList>{Paragraph("Annual report")}</hp:subList></hp:header></hp:ctrl></hp:run></hp:p>"
         + "<hp:p><hp:run><hp:pic><hc:img binaryItemIDRef=\"image1\"/></hp:pic></hp:run></hp:p>"
         + "<hp:p><hp:run><hp:tbl>"
         + $"<hp:tr>{Hwpx.Cell("Region and sales", "<hp:cellSpan colSpan=\"2\" rowSpan=\"1\"/>")}</hp:tr>"
@@ -115,6 +116,7 @@ public class MarkdownOptionsTests
         new object?[] { new MarkdownOptions { MaxHeadingLevel = 2 }, "## ", "### " },
         new object?[] { new MarkdownOptions { IncludeFrontmatter = true }, "title: \"Quarterly report\"", null },
         new object?[] { new MarkdownOptions { IncludeEmptyParagraphs = true }, "\n\n\n\nplain words", null },
+        new object?[] { new MarkdownOptions { IncludeHeadersFooters = true }, "> *Header: Annual report*", null },
         new object?[] { new MarkdownOptions { ParagraphSpacing = false }, "plain words\n![image]", null },
         new object?[] { new MarkdownOptions { EscapeSpecialChars = false }, "see [x](y) and a*b*c", "\\[" },
         new object?[] { new MarkdownOptions { SectionMarkers = SectionMarkerStyle.Comment }, "<!-- section 1 -->", null },

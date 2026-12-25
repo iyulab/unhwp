@@ -34,6 +34,12 @@ pub struct RenderOptions {
     /// Whether to include empty paragraphs.
     pub include_empty_paragraphs: bool,
 
+    /// Whether to write each section's page header before it and its page footer after it,
+    /// as `> *Header: ...*` and `> *Footer: ...*`. Off by default: they repeat on every page
+    /// and are not body text. The model has them either way
+    /// ([`Section::header`](crate::model::Section::header)).
+    pub include_headers_footers: bool,
+
     /// Character to use for unordered lists.
     /// Default: '-'
     pub list_marker: char,
@@ -80,6 +86,7 @@ impl Default for RenderOptions {
             include_frontmatter: false,
             preserve_line_breaks: true,
             include_empty_paragraphs: false,
+            include_headers_footers: false,
             list_marker: '-',
             paragraph_spacing: true,
             escape_special_chars: true,
@@ -120,6 +127,12 @@ impl RenderOptions {
     /// Enables YAML frontmatter output.
     pub fn with_frontmatter(mut self) -> Self {
         self.include_frontmatter = true;
+        self
+    }
+
+    /// Sets whether page headers and footers are written.
+    pub fn with_include_headers_footers(mut self, include: bool) -> Self {
+        self.include_headers_footers = include;
         self
     }
 

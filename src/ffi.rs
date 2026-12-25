@@ -127,6 +127,7 @@ pub const UNHWP_FLAG_NO_ESCAPE: u32 = 16;
 ///   "include_frontmatter": bool,
 ///   "preserve_line_breaks": bool,
 ///   "include_empty_paragraphs": bool,
+///   "include_headers_footers": bool,
 ///   "list_marker": string,
 ///   "paragraph_spacing": bool,
 ///   "escape_special_chars": bool,
@@ -147,6 +148,7 @@ struct FfiRenderOptions {
     include_frontmatter: Option<bool>,
     preserve_line_breaks: Option<bool>,
     include_empty_paragraphs: Option<bool>,
+    include_headers_footers: Option<bool>,
     list_marker: Option<String>,
     paragraph_spacing: Option<bool>,
     escape_special_chars: Option<bool>,
@@ -211,6 +213,9 @@ impl TryFrom<FfiRenderOptions> for RenderOptions {
         }
         if let Some(v) = ffi.include_empty_paragraphs {
             options.include_empty_paragraphs = v;
+        }
+        if let Some(v) = ffi.include_headers_footers {
+            options.include_headers_footers = v;
         }
         if let Some(marker) = ffi.list_marker {
             let mut chars = marker.chars();
@@ -932,6 +937,7 @@ mod tests {
 
         let mut second = Section::new(1);
         second.push_paragraph(Paragraph::text("closing words"));
+        second.header = Some(vec![Paragraph::text("Annual report")]);
         document.sections.push(second);
 
         Box::into_raw(Box::new(UnhwpDocument { inner: document }))
@@ -984,6 +990,10 @@ mod tests {
                     include_empty_paragraphs: true,
                     ..base()
                 },
+            ),
+            (
+                r#"{"include_headers_footers": true}"#,
+                base().with_include_headers_footers(true),
             ),
             (
                 r#"{"list_marker": "*"}"#,

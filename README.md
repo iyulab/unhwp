@@ -232,6 +232,15 @@ Lorem ipsum...
 ## Appendix
 ```
 
+### Page Headers and Footers
+
+They are not body text, so Markdown leaves them out unless asked; the JSON has them either way (`header` and `footer` of
+each section).
+
+```bash
+unhwp convert document.hwpx --include-headers-footers   # > *Header: ...* before a section, > *Footer: ...* after it
+```
+
 ### Commands
 
 ```bash
@@ -448,6 +457,7 @@ let options = RenderOptions::default()
     .with_image_dir("./images")
     .with_image_prefix("images/")
     .with_cleanup()                                      // Standard cleanup
+    .with_include_headers_footers(true)                  // > *Header: ...*, > *Footer: ...*
     .with_section_markers(SectionMarkerStyle::Comment);  // <!-- section N -->
 
 let markdown = to_markdown_with_options("document.hwp", &options)?;

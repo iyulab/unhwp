@@ -4,7 +4,8 @@ use super::xml::{decode_text, resolve_general_ref};
 use crate::error::Result;
 use crate::model::{
     Block, Equation, ImageRef, InlineContent, NumberingState, ParaHead, Paragraph, ParagraphStyle,
-    Section, StyleRegistry, Table, TableCell, TableRow, TextRun, TextStyle, MAX_TABLE_NESTING,
+    RunningHeads, RunningPlace, Section, StyleRegistry, Table, TableCell, TableRow, TextRun,
+    TextStyle, MAX_TABLE_NESTING,
 };
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -48,6 +49,8 @@ struct SectionParser<'a> {
     open_head: Option<ParaHead>,
     /// The label that numbering gives the paragraph it is anchored in.
     late_label: Option<String>,
+    /// The section's running heads and feet, in document order.
+    running: RunningHeads,
 }
 
 impl<'a> SectionParser<'a> {
@@ -71,6 +74,7 @@ impl<'a> SectionParser<'a> {
             numbering: NumberingState::new(),
             open_head: None,
             late_label: None,
+            running: RunningHeads::default(),
         }
     }
 
@@ -110,7 +114,25 @@ impl<'a> SectionParser<'a> {
             buf.clear();
         }
 
+        std::mem::take(&mut self.running).store(section);
         Ok(())
+    }
+
+    /// Reads a `<hp:header>` or `<hp:footer>` control: text of the page, not of the body.
+    ///
+    /// The paragraph anchoring it is still open, so what the parser holds for that paragraph
+    /// is set aside, and the control's own paragraphs are counted apart from the body's.
+    fn parse_running_head(&mut self, place: RunningPlace, element: &str) -> Result<()> {
+        let numbering = std::mem::take(&mut self.numbering);
+        let open_head = self.open_head.take();
+        let late_label = self.late_label.take();
+        let mut blocks = Vec::new();
+        let result = self.parse_paragraph_list(element, &mut blocks);
+        self.numbering = numbering;
+        self.open_head = open_head;
+        self.late_label = late_label;
+        self.running.add(place, blocks);
+        result
     }
 
     /// Parses a <hp:p> paragraph element, returning it with the blocks anchored in it: its
@@ -241,6 +263,11 @@ impl<'a> SectionParser<'a> {
                         run_depth += 1;
                     } else if is_note(&name) && ctrl_depth == 1 && run_depth == 0 {
                         in_note = true;
+                    } else if let (Some(place), 1, 0) =
+                        (running_place(&name), ctrl_depth, run_depth)
+                    {
+                        buf.clear();
+                        self.parse_running_head(place, &name)?;
                     } else if name == "subList" && in_note {
                         buf.clear();
                         note_text = self.parse_footnote_content()?;
@@ -395,6 +422,12 @@ impl<'a> SectionParser<'a> {
                         }
                         "eqEdit" | "equation" => in_equation = true,
                         name if is_note(name) => in_footnote = true,
+                        "header" | "footer" => {
+                            if let Some(place) = running_place(&name) {
+                                buf.clear();
+                                self.parse_running_head(place, &name)?;
+                            }
+                        }
                         "tbl" => {
                             // Table inside control - parse and collect
                             buf.clear();
@@ -533,7 +566,7 @@ impl<'a> SectionParser<'a> {
     }
 
     /// Parses the paragraphs of an element that holds a paragraph list -- a `<hp:drawText>`
-    /// (a text box) or a drawing's `<hp:caption>` -- into `anchored`, each followed by what
+    /// (a text box), a drawing's `<hp:caption>`, a header or a footer -- into `anchored`, each followed by what
     /// it anchors.
     fn parse_paragraph_list(&mut self, element: &str, anchored: &mut Vec<Block>) -> Result<()> {
         // A paragraph list nested past the bound is skipped, as a table is.
@@ -795,6 +828,15 @@ fn is_note(name: &str) -> bool {
         name,
         "footNote" | "endNote" | "fn" | "footnote" | "en" | "endnote"
     )
+}
+
+/// Which running head a control is, if it is one.
+fn running_place(name: &str) -> Option<RunningPlace> {
+    match name {
+        "header" => Some(RunningPlace::Header),
+        "footer" => Some(RunningPlace::Footer),
+        _ => None,
+    }
 }
 
 /// Skips an element and all its children.
@@ -1431,6 +1473,91 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_header_and_a_footer_are_the_sections_and_not_body_text() {
+        // As written by Hancom's editor: the controls follow the section properties in the
+        // first run. One laid out as a table gives its cells' text, and a header holding only
+        // an empty paragraph adds nothing.
+        let xml = r#"<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p>
+          <hp:run><hp:secPr outlineShapeIDRef="1"/><hp:ctrl><hp:header applyPageType="BOTH"><hp:subList>
+            <hp:p><hp:run><hp:t>머리말 &amp; 제목</hp:t></hp:run></hp:p>
+            <hp:p><hp:run><hp:tbl><hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>칸</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl></hp:run></hp:p>
+          </hp:subList></hp:header></hp:ctrl><hp:ctrl><hp:header><hp:subList><hp:p><hp:run/></hp:p></hp:subList></hp:header></hp:ctrl><hp:t>본문</hp:t></hp:run>
+          <hp:ctrl><hp:footer><hp:subList><hp:p><hp:run><hp:t>꼬리말</hp:t></hp:run></hp:p></hp:subList></hp:footer></hp:ctrl>
+          <hp:run><hp:t> 이어서</hp:t></hp:run>
+        </hp:p><hp:p><hp:run><hp:t>다음</hp:t></hp:run></hp:p></hs:sec>"#;
+        let section = parse_section(xml, 0, &StyleRegistry::new()).unwrap();
+        let texts = |paragraphs: &[Paragraph]| -> Vec<String> {
+            paragraphs.iter().map(Paragraph::plain_text).collect()
+        };
+        let body: Vec<String> = section
+            .content
+            .iter()
+            .map(|block| match block {
+                Block::Paragraph(p) => p.plain_text(),
+                Block::Table(_) => "table".to_string(),
+            })
+            .collect();
+        assert_eq!(body, ["본문 이어서", "다음"]);
+        assert_eq!(
+            texts(section.header.as_deref().unwrap()),
+            ["머리말 & 제목", "칸"]
+        );
+        assert_eq!(texts(section.footer.as_deref().unwrap()), ["꼬리말"]);
+    }
+
+    /// A numbered header anchored in the paragraph that defines the section: the body is
+    /// counted as if the header were not there, and the paragraph keeps its own number.
+    #[test]
+    fn a_header_is_counted_apart_from_the_body() {
+        use crate::model::{HeadKind, NumberLevel, NumberShape, Numbering};
+        let mut styles = StyleRegistry::new();
+        styles.register_numbering(
+            1,
+            Numbering {
+                levels: vec![NumberLevel {
+                    shape: NumberShape::Digit,
+                    format: "^1.".to_string(),
+                    start: 1,
+                }],
+            },
+        );
+        for (id, kind) in [(1, HeadKind::Outline), (2, HeadKind::Number)] {
+            styles.register_para_style(
+                id,
+                ParagraphStyle {
+                    head: Some(ParaHead {
+                        kind,
+                        level: 0,
+                        id: 1,
+                    }),
+                    ..Default::default()
+                },
+            );
+        }
+        let header = r#"<hp:ctrl><hp:header><hp:subList><hp:p paraPrIDRef="2"><hp:run><hp:t>head</hp:t></hp:run></hp:p></hp:subList></hp:header></hp:ctrl>"#;
+        let xml = format!(
+            r#"<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p paraPrIDRef="1"><hp:run>{header}<hp:secPr outlineShapeIDRef="1"/>{header}<hp:t>one</hp:t></hp:run></hp:p><hp:p paraPrIDRef="1"><hp:run><hp:t>two</hp:t></hp:run></hp:p></hs:sec>"#
+        );
+        let section = parse_section(&xml, 0, &styles).unwrap();
+        let body: Vec<String> = section
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                Block::Paragraph(p) => Some(p.plain_text()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(body, ["1. one", "2. two"]);
+        let head: Vec<String> = section
+            .header
+            .iter()
+            .flatten()
+            .map(Paragraph::plain_text)
+            .collect();
+        assert_eq!(head, ["1. head", "1. head"]);
     }
 
     #[test]

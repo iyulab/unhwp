@@ -94,6 +94,13 @@ public class MarkdownOptions
     public bool IncludeEmptyParagraphs { get; set; } = false;
 
     /// <summary>
+    /// Write each section's page header before it and its page footer after it, as
+    /// <c>&gt; *Header: ...*</c> and <c>&gt; *Footer: ...*</c>. Default:
+    /// <see langword="false"/>.
+    /// </summary>
+    public bool IncludeHeadersFooters { get; set; } = false;
+
+    /// <summary>
     /// The character that marks an unordered list item. Default: <c>'-'</c>.
     /// </summary>
     public char ListMarker { get; set; } = '-';
@@ -145,6 +152,7 @@ public class MarkdownOptions
                 IncludeFrontmatter,
                 PreserveLineBreaks,
                 IncludeEmptyParagraphs,
+                IncludeHeadersFooters,
                 ListMarker.ToString(),
                 ParagraphSpacing,
                 EscapeSpecialChars,
@@ -176,6 +184,7 @@ internal sealed record RenderOptionsJson(
     [property: JsonPropertyName("include_frontmatter")] bool IncludeFrontmatter,
     [property: JsonPropertyName("preserve_line_breaks")] bool PreserveLineBreaks,
     [property: JsonPropertyName("include_empty_paragraphs")] bool IncludeEmptyParagraphs,
+    [property: JsonPropertyName("include_headers_footers")] bool IncludeHeadersFooters,
     [property: JsonPropertyName("list_marker")] string ListMarker,
     [property: JsonPropertyName("paragraph_spacing")] bool ParagraphSpacing,
     [property: JsonPropertyName("escape_special_chars")] bool EscapeSpecialChars,

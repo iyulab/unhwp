@@ -7,8 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Page headers and footers.** A section's `header` and `footer` hold their paragraphs, for HWP 5.0 and HWPX; in the JSON
+  they were always `null`. Markdown writes them (`> *Header: ...*` before the section, `> *Footer: ...*` after it) when
+  asked: `RenderOptions::include_headers_footers` (`include_headers_footers` in Python and the options JSON,
+  `IncludeHeadersFooters` in C#), `--include-headers-footers` on the command line.
+
+### Changed
+
+- **The page headers and footers of an HWP 5.0 file are no longer in the body text.** They were read as paragraphs of the
+  body, in the middle of the paragraph that held them. An HWPX file's never were.
+
 ### Fixed
 
+- **The footnotes and endnotes of an HWP 5.0 file are notes.** A note's paragraphs were read as paragraphs of the body; it
+  is now where the text references it (`[^1-1]`), with its text after the section, as in HWPX.
 - **A numbering level that was passed over is counted.** A fourth-level paragraph right under `4.` is `4.1.1.1.`, and the
   next third-level paragraph is `4.1.2.`; it was given `4.1.1.` again, and everything numbered under it followed.
 - **A bullet taken from a symbol font is written as the character it shows** (`●`, `■`, `•`, `✔`, ...). HWP and HWPX store

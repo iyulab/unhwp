@@ -150,9 +150,9 @@ pub struct Section {
     pub index: usize,
     /// Content blocks in this section
     pub content: Vec<Block>,
-    /// Header content (optional)
+    /// The text of the section's page headers, in document order; `None` when it has none
     pub header: Option<Vec<Paragraph>>,
-    /// Footer content (optional)
+    /// The text of the section's page footers, in document order; `None` when it has none
     pub footer: Option<Vec<Paragraph>>,
 }
 

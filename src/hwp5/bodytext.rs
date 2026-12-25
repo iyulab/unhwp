@@ -3,9 +3,11 @@
 use super::record::{Record, RecordIterator, TagId};
 use crate::error::Result;
 use crate::model::{
-    ImageRef, InlineContent, NumberingState, Paragraph, ParagraphStyle, Section, StyleRegistry,
-    Table, TableCell, TableRow, TextRun, TextStyle, MAX_TABLE_NESTING,
+    Block, ImageRef, InlineContent, NumberingState, Paragraph, ParagraphStyle, RunningHeads,
+    RunningPlace, Section, StyleRegistry, Table, TableCell, TableRow, TextRun, TextStyle,
+    MAX_TABLE_NESTING,
 };
+use std::collections::{HashMap, VecDeque};
 use unparser_shared::grid::{MAX_COL_SPAN, MAX_ROW_SPAN};
 
 /// Control characters in HWP text.
@@ -88,6 +90,7 @@ pub fn parse_section(
     let mut section = Section::new(section_index);
     let mut paragraph_context = ParagraphContext::new();
     let mut numbering = NumberingState::new();
+    let mut asides = Asides::new(&records);
     // Track which records to skip (already processed as part of table)
     let mut skip_until_idx: usize = 0;
 
@@ -121,6 +124,7 @@ pub fn parse_section(
                     .unwrap_or_default();
 
                 paragraph_context.start_numbered(style, &mut numbering, styles);
+                paragraph_context.notes = asides.notes_of(record);
                 paragraph_context.base_level = base_level;
             }
 
@@ -151,6 +155,7 @@ pub fn parse_section(
                     styles,
                     picture_counter,
                     &mut numbering,
+                    &mut asides,
                     0,
                 )? {
                     section.content.push(crate::model::Block::Table(table));
@@ -171,6 +176,11 @@ pub fn parse_section(
                     if let Some(label) = numbering.name_outline(id, open, styles) {
                         paragraph_context.label = Some(label);
                     }
+                }
+                if let Some(aside) = Aside::of(record.data()) {
+                    skip_until_idx = find_control_end(&records, idx);
+                    let block = &records[idx..skip_until_idx];
+                    asides.read(aside, block, styles, picture_counter, 0)?;
                 }
             }
 
@@ -200,7 +210,144 @@ pub fn parse_section(
         section.content.push(crate::model::Block::Paragraph(para));
     }
 
+    asides.running.store(&mut section);
     Ok(section)
+}
+
+/// A control whose paragraphs are not body text.
+#[derive(Clone, Copy)]
+enum Aside {
+    /// A page header or footer (`head` / `foot`).
+    Running(RunningPlace),
+    /// A footnote or endnote (`fn  ` / `en  `).
+    Note,
+}
+
+impl Aside {
+    /// Reads the control ID (stored byte-reversed) a control header starts with.
+    fn of(control: &[u8]) -> Option<Self> {
+        match control.get(..4)? {
+            b"daeh" => Some(Self::Running(RunningPlace::Header)),
+            b"toof" => Some(Self::Running(RunningPlace::Footer)),
+            b"  nf" | b"  ne" => Some(Self::Note),
+            _ => None,
+        }
+    }
+}
+
+/// What a section says outside its body: its notes, and its running heads.
+///
+/// A note's control header follows the text of the paragraph that references it, and a table
+/// in that paragraph may come between the two, so the notes are read before the walk.
+#[derive(Default)]
+struct Asides {
+    /// The notes of each paragraph that has any, keyed by its header's offset in the stream.
+    notes: HashMap<u64, VecDeque<String>>,
+    running: RunningHeads,
+}
+
+impl Asides {
+    fn new(records: &[Record]) -> Self {
+        let mut asides = Self::default();
+        // The paragraph headers the current record is under, as (level, offset).
+        let mut open: Vec<(u16, u64)> = Vec::new();
+        let mut idx = 0;
+        while let Some(record) = records.get(idx) {
+            let level = record.level();
+            while open.last().is_some_and(|&(l, _)| l >= level) {
+                open.pop();
+            }
+            idx += 1;
+            if record.tag() == TagId::ParaHeader {
+                open.push((level, record.offset));
+            } else if record.tag() == TagId::CtrlHeader
+                && matches!(Aside::of(record.data()), Some(Aside::Note))
+            {
+                // A note inside a note is part of its text, and is not read again.
+                let end = find_control_end(records, idx - 1);
+                if let Some(&(_, paragraph)) = open.last() {
+                    let text = note_text(&records[idx..end]);
+                    asides.notes.entry(paragraph).or_default().push_back(text);
+                }
+                idx = end;
+            }
+        }
+        asides
+    }
+
+    fn notes_of(&mut self, paragraph: &Record) -> VecDeque<String> {
+        self.notes.remove(&paragraph.offset).unwrap_or_default()
+    }
+
+    /// Reads the records of an aside, its control header first.
+    fn read(
+        &mut self,
+        aside: Aside,
+        block: &[Record],
+        styles: &StyleRegistry,
+        picture_counter: &mut u32,
+        depth: usize,
+    ) -> Result<()> {
+        // Past the nesting bound the control is skipped, as a table is.
+        if depth >= MAX_TABLE_NESTING {
+            return Ok(());
+        }
+        // A note's paragraphs were read ahead as text; they are read here for what they
+        // report -- damage, and the pictures that later ones are numbered after.
+        let mut numbering = NumberingState::new();
+        let content = parse_cell_content(
+            block,
+            styles,
+            picture_counter,
+            &mut numbering,
+            self,
+            depth + 1,
+        )?;
+        if let Aside::Running(place) = aside {
+            let tables = content.nested_tables.into_iter().map(Block::Table);
+            let paragraphs = content.paragraphs.into_iter().map(Block::Paragraph);
+            self.running.add(place, paragraphs.chain(tables).collect());
+        }
+        Ok(())
+    }
+}
+
+/// The text of a note's records on one line: its paragraphs', and its equations' scripts.
+fn note_text(records: &[Record]) -> String {
+    let mut words: Vec<String> = Vec::new();
+    for record in records {
+        let text = match record.tag() {
+            TagId::ParaText => plain_para_text(record.data()),
+            TagId::EqEdit => parse_eqedit_script(record.data()).unwrap_or_default(),
+            _ => continue,
+        };
+        words.extend(text.split_whitespace().map(str::to_string));
+    }
+    words.join(" ")
+}
+
+/// The characters of a paragraph's text record, without its controls. Damage in it is
+/// reported when the record is parsed.
+fn plain_para_text(data: &[u8]) -> String {
+    let mut context = ParagraphContext::new();
+    if parse_para_text(data, &mut context, &mut 0, &StyleRegistry::new()).is_err() {
+        return String::new();
+    }
+    context.flush_text();
+    context
+        .content
+        .iter()
+        .map(|item| match item {
+            InlineContent::Text(run) => run.text.as_str(),
+            InlineContent::LineBreak => " ",
+            _ => "",
+        })
+        .collect()
+}
+
+/// The end of a control's records: the first one that is not below its header.
+fn find_control_end(records: &[Record], start_idx: usize) -> usize {
+    find_block_end(records, start_idx, records[start_idx].level() + 1)
 }
 
 /// Offsets in a paragraph header (`HWPTAG_PARA_HEADER`): the text length (`u32`) and the
@@ -280,6 +427,7 @@ fn parse_table_records(
         styles,
         picture_counter,
         &mut NumberingState::new(),
+        &mut Asides::new(records),
         0,
     )
 }
@@ -290,6 +438,7 @@ fn parse_table_records_nested(
     styles: &StyleRegistry,
     picture_counter: &mut u32,
     numbering: &mut NumberingState,
+    asides: &mut Asides,
     depth: usize,
 ) -> Result<Option<Table>> {
     if records.is_empty() {
@@ -341,6 +490,7 @@ fn parse_table_records_nested(
                 styles,
                 picture_counter,
                 numbering,
+                asides,
                 depth,
             )?;
             cells_data.push(cell_content);
@@ -439,6 +589,7 @@ fn parse_cell_content(
     styles: &StyleRegistry,
     picture_counter: &mut u32,
     numbering: &mut NumberingState,
+    asides: &mut Asides,
     depth: usize,
 ) -> Result<CellData> {
     let mut paragraphs = Vec::new();
@@ -509,6 +660,7 @@ fn parse_cell_content(
                     styles,
                     picture_counter,
                     numbering,
+                    asides,
                     depth + 1,
                 )? {
                     nested_tables.push(table);
@@ -527,6 +679,16 @@ fn parse_cell_content(
                     .cloned()
                     .unwrap_or_default();
                 para_context.start_numbered(style, numbering, styles);
+                para_context.notes = asides.notes_of(record);
+            }
+
+            TagId::CtrlHeader => {
+                if let Some(aside) = Aside::of(record.data()) {
+                    let end = find_control_end(records, idx - 1);
+                    let block = &records[idx - 1..end];
+                    asides.read(aside, block, styles, picture_counter, depth)?;
+                    idx = end;
+                }
             }
 
             TagId::ParaText => {
@@ -592,7 +754,9 @@ struct ParagraphContext {
     /// the script arrives later in the EqEdit record. Slots are filled FIFO.
     /// Unfilled slots keep an empty script, which the renderer surfaces as a
     /// placeholder — an equation is never silently dropped.
-    pending_equations: std::collections::VecDeque<usize>,
+    pending_equations: VecDeque<usize>,
+    /// The texts of the paragraph's notes not placed yet, in the order it references them.
+    notes: VecDeque<String>,
     /// The number or bullet the paragraph is shown with, written in front of its text when
     /// the paragraph is finished.
     label: Option<String>,
@@ -611,7 +775,8 @@ impl ParagraphContext {
             wchar_pos: 0,
             current_text_wchar_positions: Vec::new(),
             content_wchar_positions: Vec::new(),
-            pending_equations: std::collections::VecDeque::new(),
+            pending_equations: VecDeque::new(),
+            notes: VecDeque::new(),
             label: None,
         }
     }
@@ -642,6 +807,7 @@ impl ParagraphContext {
         self.current_text_wchar_positions.clear();
         self.content_wchar_positions.clear();
         self.pending_equations.clear();
+        self.notes.clear();
         self.label = None;
     }
 
@@ -660,6 +826,16 @@ impl ParagraphContext {
         self.flush_text();
         self.content
             .push(InlineContent::Image(ImageRef::new(filename)));
+        self.content_wchar_positions.push(Vec::new());
+    }
+
+    /// Places the paragraph's next note here, where its text references it.
+    fn push_note(&mut self) {
+        let Some(text) = self.notes.pop_front().filter(|text| !text.is_empty()) else {
+            return;
+        };
+        self.flush_text();
+        self.content.push(InlineContent::Footnote(text));
         self.content_wchar_positions.push(Vec::new());
     }
 
@@ -712,6 +888,10 @@ impl ParagraphContext {
             return None;
         }
 
+        // A note the text does not reference is kept, at the end.
+        while !self.notes.is_empty() {
+            self.push_note();
+        }
         self.flush_text();
         self.in_paragraph = false;
 
@@ -957,6 +1137,13 @@ fn parse_para_text(
                 }
             }
 
+            control_char::FOOTNOTE => {
+                context.push_note();
+                if i + 14 <= data.len() {
+                    i += 14;
+                }
+            }
+
             // === EXTENDED controls (size = 8 WCHARs) - skip 14 bytes ===
             control_char::RESERVED // 0x01
             | control_char::SECTION_DEF // 0x02
@@ -964,7 +1151,6 @@ fn parse_para_text(
             | control_char::EXT_RESERVED_0E // 0x0E
             | control_char::HIDDEN_COMMENT // 0x0F
             | control_char::EXT_RESERVED_10 // 0x10
-            | control_char::FOOTNOTE // 0x11
             | control_char::AUTO_NUMBERING // 0x12
             | control_char::PAGE_CTRL // 0x15
             | control_char::BOOKMARK // 0x16
@@ -1654,6 +1840,181 @@ mod tests {
             texts(&section),
             ["1. holds the definition", "2. chapter", "3. next"]
         );
+    }
+
+    /// Controls in a paragraph's text: `ch`, the control ID, and the rest of its 8 units.
+    fn control(ch: u16, id: &[u8; 4]) -> Vec<u8> {
+        let mut out = ch.to_le_bytes().to_vec();
+        out.extend_from_slice(id);
+        out.extend_from_slice(&[0u8; 8]);
+        out.extend(ch.to_le_bytes());
+        out
+    }
+
+    /// A control's records at `level`: its header, its list header, and `paragraphs`.
+    fn control_records(level: u16, id: &[u8; 4], paragraphs: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = make_record(TagId::CtrlHeader as u16, level, id);
+        out.extend(make_record(TagId::ListHeader as u16, level + 1, &[0u8; 8]));
+        out.extend(paragraphs.concat());
+        out
+    }
+
+    fn text_record(level: u16, parts: &[Vec<u8>]) -> Vec<u8> {
+        make_record(TagId::ParaText as u16, level, &parts.concat())
+    }
+
+    #[test]
+    fn a_header_and_a_footer_are_the_sections_and_not_body_text() {
+        let mut stream = para_header_of(0, 1);
+        stream.extend(text_record(
+            1,
+            &[
+                control(0x10, b"daeh"),
+                control(0x10, b"toof"),
+                utf16_bytes("body"),
+            ],
+        ));
+        // Numbered as the body is, and counted apart from it; the empty line says nothing.
+        stream.extend(control_records(
+            1,
+            b"daeh",
+            &[
+                numbered_paragraph(2, 1, "head"),
+                numbered_paragraph(2, 0, ""),
+            ],
+        ));
+        stream.extend(control_records(
+            1,
+            b"toof",
+            &[numbered_paragraph(2, 0, "foot")],
+        ));
+        stream.extend(numbered_paragraph(0, 1, "next"));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        assert_eq!(texts(&section), ["1. body", "2. next"]);
+        let running = |head: &Option<Vec<Paragraph>>| -> Vec<String> {
+            head.iter().flatten().map(Paragraph::plain_text).collect()
+        };
+        assert_eq!(running(&section.header), ["1. head"]);
+        assert_eq!(running(&section.footer), ["foot"]);
+    }
+
+    #[test]
+    fn a_header_that_says_nothing_is_none() {
+        let mut stream = numbered_paragraph(0, 0, "body");
+        stream.extend(control_records(
+            1,
+            b"daeh",
+            &[numbered_paragraph(2, 0, " ")],
+        ));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        assert_eq!(texts(&section), ["body"]);
+        assert!(section.header.is_none());
+    }
+
+    /// The items of a paragraph: its text, and a note's text in brackets.
+    fn items(paragraph: &Paragraph) -> Vec<String> {
+        paragraph
+            .content
+            .iter()
+            .map(|item| match item {
+                InlineContent::Text(run) => run.text.clone(),
+                InlineContent::Footnote(text) => format!("[{text}]"),
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_note_is_read_where_the_text_references_it() {
+        let mut stream = para_header_of(0, 0);
+        stream.extend(text_record(
+            1,
+            &[
+                utf16_bytes("a"),
+                control(0x11, b"  nf"),
+                utf16_bytes("b"),
+                control(0x11, b"  ne"),
+                utf16_bytes("c"),
+                control(0x11, b"  nf"),
+            ],
+        ));
+        // A table anchored in the paragraph comes before its last notes.
+        stream.extend(control_records(
+            1,
+            b"  nf",
+            &[
+                numbered_paragraph(2, 0, "one"),
+                numbered_paragraph(2, 0, "two"),
+            ],
+        ));
+        stream.extend(table_record(2, 1, 1));
+        stream.extend(control_records(1, b"  ne", &[numbered_paragraph(2, 0, "")]));
+        stream.extend(control_records(
+            1,
+            b"  nf",
+            &[numbered_paragraph(2, 0, "last")],
+        ));
+        stream.extend(numbered_paragraph(0, 0, "next"));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        let paragraphs: Vec<Vec<String>> = section
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                Block::Paragraph(p) => Some(items(p)),
+                Block::Table(_) => None,
+            })
+            .collect();
+        // The second note is empty, so the text around it is one run.
+        assert_eq!(
+            paragraphs,
+            [vec!["a", "[one two]", "bc", "[last]"], vec!["next"]]
+        );
+    }
+
+    #[test]
+    fn a_note_in_a_cell_is_the_cells_and_one_no_text_references_is_kept() {
+        let mut stream = numbered_paragraph(0, 0, "body");
+        stream.extend(table_record(2, 1, 1));
+        let mut list_header = vec![0u8; 16];
+        list_header[12..14].copy_from_slice(&1u16.to_le_bytes());
+        list_header[14..16].copy_from_slice(&1u16.to_le_bytes());
+        stream.extend(make_record(TagId::ListHeader as u16, 2, &list_header));
+        stream.extend(numbered_paragraph(2, 0, "cell"));
+        stream.extend(control_records(
+            3,
+            b"  nf",
+            &[numbered_paragraph(4, 0, "note")],
+        ));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        let Some(Block::Table(table)) = section.content.last() else {
+            panic!("a table");
+        };
+        let cell = &table.rows[0].cells[0];
+        assert_eq!(cell.content.len(), 1);
+        assert_eq!(items(&cell.content[0]), ["cell", "[note]"]);
+    }
+
+    /// Damage in a header fails the section, as damage in its body does.
+    #[test]
+    fn a_malformed_header_paragraph_fails_the_section() {
+        let mut stream = numbered_paragraph(0, 0, "body");
+        let mut broken = para_header_of(2, 0);
+        broken.extend(make_record(TagId::ParaText as u16, 3, &[0x41]));
+        stream.extend(control_records(1, b"daeh", &[broken]));
+        assert!(parse_section(&stream, 0, &numbered_styles(), &mut 0).is_err());
+    }
+
+    /// Headers inside headers and notes inside notes, past every bound.
+    #[test]
+    fn deeply_nested_controls_end() {
+        for id in [b"daeh", b"  nf"] {
+            let mut stream = Vec::new();
+            for level in (0..1000u16).step_by(2) {
+                stream.extend(para_header_of(level, 0));
+                stream.extend(make_record(TagId::CtrlHeader as u16, level + 1, id));
+            }
+            parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        }
     }
 
     #[test]

@@ -143,12 +143,13 @@ char* unhwp_to_markdown(const UnhwpDocument* doc, uint32_t flags);
  *     "table_fallback": "markdown" | "html" | "repeat",
  *     "max_heading_level": number, "include_frontmatter": bool,
  *     "preserve_line_breaks": bool, "include_empty_paragraphs": bool,
+ *     "include_headers_footers": bool,
  *     "list_marker": string, "paragraph_spacing": bool,
  *     "escape_special_chars": bool, "section_markers": "none" | "comment",
  *     "cleanup_preset": "none" | "minimal" | "standard" | "aggressive" | null,
  *     "refine": bool }
  *
- * Defaults: "assets/", "markdown", 4, false, true, false, "-", true,
+ * Defaults: "assets/", "markdown", 4, false, true, false, false, "-", true,
  * true, "none", null (no cleanup -- "none" says the same), false. max_heading_level is 1-6 and
  * list_marker one character. table_fallback says what becomes of a table with
  * merged cells. A field the library does not know is an error, not ignored.

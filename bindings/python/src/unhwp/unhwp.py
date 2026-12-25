@@ -223,6 +223,9 @@ class RenderOptions:
         preserve_line_breaks: Keep line breaks inside paragraphs as Markdown
             hard breaks; ``False`` joins the lines with a space.
         include_empty_paragraphs: Keep empty paragraphs as blank lines.
+        include_headers_footers: Write each section's page header before it and
+            its page footer after it, as ``> *Header: ...*`` and
+            ``> *Footer: ...*``.
         list_marker: The character that marks an unordered list item.
         paragraph_spacing: A blank line after each paragraph.
         escape_special_chars: Escape text that would read as Markdown syntax.
@@ -239,6 +242,7 @@ class RenderOptions:
     include_frontmatter: bool = False
     preserve_line_breaks: bool = True
     include_empty_paragraphs: bool = False
+    include_headers_footers: bool = False
     list_marker: str = "-"
     paragraph_spacing: bool = True
     escape_special_chars: bool = True
@@ -256,6 +260,7 @@ class RenderOptions:
             "include_frontmatter": self.include_frontmatter,
             "preserve_line_breaks": self.preserve_line_breaks,
             "include_empty_paragraphs": self.include_empty_paragraphs,
+            "include_headers_footers": self.include_headers_footers,
             "list_marker": self.list_marker,
             "paragraph_spacing": self.paragraph_spacing,
             "escape_special_chars": self.escape_special_chars,

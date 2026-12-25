@@ -114,6 +114,11 @@ struct ConvertArgs {
     #[arg(long)]
     no_images: bool,
 
+    /// Write each section's page header and footer around it in Markdown output
+    /// (`> *Header: ...*`, `> *Footer: ...*`)
+    #[arg(long)]
+    include_headers_footers: bool,
+
     /// Emit <!-- section N --> markers before each section in Markdown output
     #[arg(long)]
     section_markers: bool,
@@ -154,6 +159,11 @@ enum Commands {
         /// numbering, link/image paths, frontmatter, section anchors)
         #[arg(long)]
         refine: bool,
+
+        /// Write each section's page header and footer around it in Markdown output
+        /// (`> *Header: ...*`, `> *Footer: ...*`)
+        #[arg(long)]
+        include_headers_footers: bool,
 
         /// Maximum heading level (1-6, default: 4)
         #[arg(long, default_value = "4")]
@@ -324,6 +334,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 formats: vec!["md".to_string()],
                 all: false,
                 no_images: false,
+                include_headers_footers: false,
                 section_markers: false,
                 quiet: false,
             };
@@ -348,6 +359,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             table_mode,
             cleanup,
             refine,
+            include_headers_footers,
             max_heading,
         } => {
             let pb = create_spinner("Parsing document...");
@@ -357,7 +369,8 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
             let mut options = RenderOptions::default()
                 .with_table_fallback(table_mode.into())
-                .with_max_heading_level(max_heading);
+                .with_max_heading_level(max_heading)
+                .with_include_headers_footers(include_headers_footers);
 
             if frontmatter {
                 options = options.with_frontmatter();
@@ -583,6 +596,7 @@ fn cmd_convert(args: ConvertArgs) -> Result<(), Box<dyn std::error::Error>> {
     // not create.
     let mut render_opts = RenderOptions::default()
         .with_frontmatter()
+        .with_include_headers_footers(args.include_headers_footers)
         .with_image_prefix(if images_dir.is_some() {
             format!("{}/", IMAGES_SUBDIR)
         } else {

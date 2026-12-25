@@ -151,6 +151,39 @@ impl MarkdownRenderer {
         format!("[^{}-{}]", self.notes.section.get(), bodies.len())
     }
 
+    /// Writes a section's page header or footer as one quoted line, if the options ask for it.
+    fn write_running_head(&self, name: &str, head: Option<&[Paragraph]>, output: &mut String) {
+        if !self.options.include_headers_footers {
+            return;
+        }
+        let texts: Vec<String> = head
+            .unwrap_or_default()
+            .iter()
+            .map(|p| {
+                p.plain_text()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .filter(|text| !text.is_empty())
+            .map(|text| {
+                if self.options.escape_special_chars {
+                    escape_markdown(&text)
+                } else {
+                    text
+                }
+            })
+            .collect();
+        if texts.is_empty() {
+            return;
+        }
+        // A list item or paragraph before this must not take the quote in.
+        if !output.is_empty() && !output.ends_with("\n\n") {
+            output.push('\n');
+        }
+        output.push_str(&format!("> *{name}: {}*\n\n", texts.join(" | ")));
+    }
+
     /// Writes the definitions of the footnotes the section just rendered referenced, one
     /// `[^section-n]: text` each, the text on one line.
     fn write_section_notes(&self, output: &mut String) {
@@ -227,6 +260,7 @@ impl MarkdownRenderer {
         }
 
         renderer.begin_section(section.index);
+        renderer.write_running_head("Header", section.header.as_deref(), &mut output);
         for block in &section.content {
             match block {
                 Block::Paragraph(para) => {
@@ -237,6 +271,7 @@ impl MarkdownRenderer {
                 }
             }
         }
+        renderer.write_running_head("Footer", section.footer.as_deref(), &mut output);
         renderer.write_section_notes(&mut output);
 
         // Apply cleanup pipeline if enabled
@@ -262,6 +297,7 @@ impl MarkdownRenderer {
                 output.push_str(&format!("<!-- section {} -->\n\n", section.index));
             }
             self.begin_section(section.index);
+            self.write_running_head("Header", section.header.as_deref(), &mut output);
             for block in &section.content {
                 match block {
                     Block::Paragraph(para) => {
@@ -272,6 +308,7 @@ impl MarkdownRenderer {
                     }
                 }
             }
+            self.write_running_head("Footer", section.footer.as_deref(), &mut output);
             self.write_section_notes(&mut output);
         }
 
@@ -311,6 +348,7 @@ impl MarkdownRenderer {
                 output.push_str(&format!("<!-- section {} -->\n\n", section.index));
             }
             self.begin_section(section.index);
+            self.write_running_head("Header", section.header.as_deref(), &mut output);
             for block in &section.content {
                 match block {
                     Block::Paragraph(para) => {
@@ -323,6 +361,7 @@ impl MarkdownRenderer {
                     }
                 }
             }
+            self.write_running_head("Footer", section.footer.as_deref(), &mut output);
             self.write_section_notes(&mut output);
         }
 
@@ -1092,6 +1131,40 @@ fn lay_out(table: &Table, width: usize, fill: bool) -> Vec<Vec<Option<&TableCell
 mod tests {
     use super::*;
     use crate::model::{Block, ImageRef, Section, Table, TableCell, TableRow, TextStyle};
+
+    /// The three ways a document is rendered write the page header and footer alike, and
+    /// only when asked.
+    #[test]
+    fn page_headers_and_footers_are_written_when_asked_for() {
+        let mut section = Section::new(0);
+        section.header = Some(vec![
+            Paragraph::text("Annual  report"),
+            Paragraph::text("a*b"),
+        ]);
+        section.footer = Some(vec![Paragraph::text("Confidential")]);
+        section.push_paragraph(Paragraph::text("body"));
+        let mut document = Document::new();
+        document.sections.push(section);
+
+        let written = "> *Header: Annual report | a\\*b*\n\nbody\n\n> *Footer: Confidential*";
+        for heading_config in [RenderOptions::default().heading_config, None] {
+            let options = RenderOptions {
+                heading_config,
+                ..Default::default()
+            };
+            let render = |options: &RenderOptions| {
+                let whole = crate::render::render_markdown(&document, options).unwrap();
+                let section = &document.sections[0];
+                let alone =
+                    MarkdownRenderer::render_section_standalone(section, &document.styles, options)
+                        .unwrap();
+                assert_eq!(whole.trim(), alone.trim());
+                whole.trim().to_string()
+            };
+            assert_eq!(render(&options), "body");
+            assert_eq!(render(&options.with_include_headers_footers(true)), written);
+        }
+    }
 
     #[test]
     fn test_streaming_image_path_includes_extension() {
