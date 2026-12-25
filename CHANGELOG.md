@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A document gives the same JSON every time.** The styles came out in a different order on each run. In the Rust API the
+  maps of `StyleRegistry` are now `BTreeMap`.
 - **The footnotes and endnotes of an HWP 5.0 file are notes.** A note's paragraphs were read as paragraphs of the body; it
   is now where the text references it (`[^1-1]`), with its text after the section, as in HWPX.
 - **A numbering level that was passed over is counted.** A fourth-level paragraph right under `4.` is `4.1.1.1.`, and the

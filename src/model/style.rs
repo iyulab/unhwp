@@ -2,7 +2,7 @@
 
 use super::{Numbering, ParaHead};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Text formatting style.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -143,27 +143,29 @@ pub struct NamedStyle {
 }
 
 /// Style registry for resolving style references.
+///
+/// The maps are ordered, so a document serializes to the same JSON every time.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct StyleRegistry {
     /// Character (text) styles by ID
-    pub char_styles: HashMap<u32, TextStyle>,
+    pub char_styles: BTreeMap<u32, TextStyle>,
     /// Paragraph styles by ID
-    pub para_styles: HashMap<u32, ParagraphStyle>,
+    pub para_styles: BTreeMap<u32, ParagraphStyle>,
     /// Named styles by name (for lookup)
-    pub named_styles: HashMap<String, u32>,
+    pub named_styles: BTreeMap<String, u32>,
     /// Named style definitions by ID
-    pub named_style_defs: HashMap<u32, NamedStyle>,
+    pub named_style_defs: BTreeMap<u32, NamedStyle>,
     /// BinData index to filename mapping (for HWP5 images)
     /// Key: 0-based index in DocInfo BinData records
     /// Value: filename like "BIN0001.bmp"
     #[serde(skip)]
-    pub bindata_mapping: HashMap<u32, String>,
+    pub bindata_mapping: BTreeMap<u32, String>,
     /// Numbering definitions by ID (from 1)
     #[serde(skip)]
-    pub numberings: HashMap<u32, Numbering>,
+    pub numberings: BTreeMap<u32, Numbering>,
     /// Bullet characters by ID (from 1)
     #[serde(skip)]
-    pub bullets: HashMap<u32, char>,
+    pub bullets: BTreeMap<u32, char>,
 }
 
 impl StyleRegistry {
@@ -256,5 +258,21 @@ impl StyleRegistry {
     /// Gets a named style by ID.
     pub fn get_named_style(&self, id: u32) -> Option<&NamedStyle> {
         self.named_style_defs.get(&id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_registry_serializes_in_the_order_of_its_ids() {
+        let mut styles = StyleRegistry::new();
+        for id in [9, 2, 30, 1, 17] {
+            styles.register_char_style(id, TextStyle::default());
+        }
+        let json = serde_json::to_string(&styles).unwrap();
+        let at = |id: u32| json.find(&format!("\"{id}\":{{")).unwrap();
+        assert!([1, 2, 9, 17, 30].map(at).is_sorted());
     }
 }
