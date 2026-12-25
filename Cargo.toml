@@ -32,7 +32,7 @@ cfb = "0.17"
 flate2 = "1.0"
 
 # XML parsing (HWPX)
-quick-xml = "0.42"
+quick-xml = "0.43"
 
 # Error handling
 thiserror = "2.0"
