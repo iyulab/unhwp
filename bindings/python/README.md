@@ -156,6 +156,7 @@ with unhwp.parse("document.hwp", render_options=opts) as result:
 | `preserve_line_breaks` | `True` | Line breaks inside a paragraph as Markdown hard breaks; `False` joins the lines |
 | `include_empty_paragraphs` | `False` | Keep empty paragraphs as blank lines |
 | `include_headers_footers` | `False` | Page headers and footers as `> *Header: ...*` and `> *Footer: ...*` around each section |
+| `include_comments` | `True` | Comments (memos) as footnotes, `Comment by ...: ...` |
 | `list_marker` | `"-"` | Marker of an unordered list item (one character) |
 | `paragraph_spacing` | `True` | A blank line after each paragraph |
 | `escape_special_chars` | `True` | Escape text that would read as Markdown syntax |

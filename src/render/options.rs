@@ -40,6 +40,12 @@ pub struct RenderOptions {
     /// ([`Section::header`](crate::model::Section::header)).
     pub include_headers_footers: bool,
 
+    /// Whether to write the comments (memos) people left on the text: a reference where the
+    /// comment is and its text after the section, as a footnote's, `Comment by ...: ...`. On
+    /// by default; the model has them either way
+    /// ([`InlineContent::Comment`](crate::model::InlineContent::Comment)).
+    pub include_comments: bool,
+
     /// Character to use for unordered lists.
     /// Default: '-'
     pub list_marker: char,
@@ -87,6 +93,7 @@ impl Default for RenderOptions {
             preserve_line_breaks: true,
             include_empty_paragraphs: false,
             include_headers_footers: false,
+            include_comments: true,
             list_marker: '-',
             paragraph_spacing: true,
             escape_special_chars: true,
@@ -133,6 +140,12 @@ impl RenderOptions {
     /// Sets whether page headers and footers are written.
     pub fn with_include_headers_footers(mut self, include: bool) -> Self {
         self.include_headers_footers = include;
+        self
+    }
+
+    /// Sets whether the comments (memos) on the text are written.
+    pub fn with_include_comments(mut self, include: bool) -> Self {
+        self.include_comments = include;
         self
     }
 

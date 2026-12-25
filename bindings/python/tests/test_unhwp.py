@@ -237,6 +237,11 @@ _EVERY_OPTION_SECTION = (
     + "<hp:p><hp:run><hp:ctrl><hp:header><hp:subList>"
     + _paragraph("Annual report")
     + "</hp:subList></hp:header></hp:ctrl></hp:run></hp:p>"
+    + "<hp:p><hp:run><hp:t>totals</hp:t><hp:ctrl>"
+    + '<hp:fieldBegin id="7" type="MEMO"><hp:parameters>'
+    + '<hp:stringParam name="Author">Kim</hp:stringParam></hp:parameters><hp:subList>'
+    + _paragraph("check this")
+    + '</hp:subList></hp:fieldBegin></hp:ctrl><hp:ctrl><hp:fieldEnd beginIDRef="7"/></hp:ctrl></hp:run></hp:p>'
     + '<hp:p><hp:run><hp:pic><hc:img binaryItemIDRef="image1"/></hp:pic></hp:run></hp:p>'
     + "<hp:p><hp:run><hp:tbl>"
     + "<hp:tr>" + _cell("Region and sales", '<hp:cellSpan colSpan="2" rowSpan="1"/>') + "</hp:tr>"
@@ -282,7 +287,8 @@ class TestRenderOptions:
             ({"include_frontmatter": True}, 'title: "Quarterly report"', None),
             ({"include_empty_paragraphs": True}, "\n\n\n\nplain words", None),
             ({"include_headers_footers": True}, "> *Header: Annual report*", None),
-            ({"paragraph_spacing": False}, "plain words\n![image]", None),
+            ({"include_comments": False}, "totals", "Comment by Kim: check this"),
+            ({"paragraph_spacing": False}, "plain words\ntotals", None),
             ({"escape_special_chars": False}, "see [x](y) and a*b*c", "\\["),
             ({"section_markers": "comment"}, "<!-- section 1 -->", None),
             ({"cleanup": unhwp.CleanupOptions.minimal()}, "plain words", "\ue000"),
@@ -314,6 +320,7 @@ class TestRenderOptions:
         "preserve_line_breaks": "yes",
         "include_empty_paragraphs": "yes",
         "include_headers_footers": "yes",
+        "include_comments": "yes",
         "list_marker": "**",
         "paragraph_spacing": "yes",
         "escape_special_chars": "yes",

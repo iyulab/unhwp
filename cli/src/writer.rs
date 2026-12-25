@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use unhwp::model::{Block, Metadata, Section, StyleRegistry};
+use unhwp::model::{Metadata, Section, StyleRegistry};
 use unhwp::render::{render_frontmatter, MarkdownRenderer, RenderOptions};
 
 /// Output formats supported by the convert command.
@@ -162,47 +162,11 @@ impl MultiFormatWriter {
     /// `styles` is passed to `render_section_standalone` for API correctness;
     /// the function primarily uses embedded heading levels from `section`.
     pub fn write_section(&mut self, section: &Section, styles: &StyleRegistry) -> io::Result<()> {
-        // TXT: emit plain text lines for this section and accumulate word count
+        // TXT: this section's text. The word count is of the same text, written or not.
+        let text = section.plain_text();
+        self.word_count += text.split_whitespace().count();
         if let Some(ref mut txt) = self.txt {
-            for block in &section.content {
-                match block {
-                    Block::Paragraph(p) => {
-                        let line = p.plain_text();
-                        self.word_count += line.split_whitespace().count();
-                        writeln!(txt, "{}", line)?;
-                    }
-                    Block::Table(t) => {
-                        for row in &t.rows {
-                            for cell in &row.cells {
-                                let text = cell.plain_text();
-                                if !text.is_empty() {
-                                    self.word_count += text.split_whitespace().count();
-                                    writeln!(txt, "{}", text)?;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // No TXT output, but still accumulate word count
-            for block in &section.content {
-                match block {
-                    Block::Paragraph(p) => {
-                        self.word_count += p.plain_text().split_whitespace().count();
-                    }
-                    Block::Table(t) => {
-                        for row in &t.rows {
-                            for cell in &row.cells {
-                                let text = cell.plain_text();
-                                if !text.is_empty() {
-                                    self.word_count += text.split_whitespace().count();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            writeln!(txt, "{text}")?;
         }
 
         // JSON: emit this section (comma-separated after first)

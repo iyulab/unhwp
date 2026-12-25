@@ -84,24 +84,8 @@ impl Document {
 
     /// Returns the plain text content of the entire document.
     pub fn plain_text(&self) -> String {
-        let mut result = Vec::new();
-        for section in &self.sections {
-            for block in &section.content {
-                match block {
-                    Block::Paragraph(p) => result.push(p.plain_text()),
-                    Block::Table(t) => {
-                        for table in t.with_nested_tables() {
-                            for row in &table.rows {
-                                for cell in &row.cells {
-                                    result.push(cell.plain_text());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        result.join("\n")
+        let sections: Vec<String> = self.sections.iter().map(Section::plain_text).collect();
+        sections.join("\n")
     }
 
     /// Returns structured content as JSON with full metadata.
@@ -165,6 +149,40 @@ impl Section {
             header: None,
             footer: None,
         }
+    }
+
+    /// The section's text, a line for each paragraph and for each cell that has text. A
+    /// footnote or comment is a reference in it, `[^section-n]`, and its text a line at the
+    /// end, `[^section-n]: text`, as in the Markdown.
+    pub fn plain_text(&self) -> String {
+        let mut notes: Vec<String> = Vec::new();
+        let mut reference = |item: &super::InlineContent| match item.note() {
+            Some(text) => {
+                notes.push(text);
+                format!("[^{}-{}]", self.index + 1, notes.len())
+            }
+            None => String::new(),
+        };
+        let mut lines = Vec::new();
+        for block in &self.content {
+            match block {
+                Block::Paragraph(p) => lines.push(p.text_with_notes(&mut reference)),
+                Block::Table(t) => {
+                    for table in t.with_nested_tables() {
+                        for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                            let text = cell.text_with_notes(&mut reference);
+                            if !text.is_empty() {
+                                lines.push(text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (i, note) in notes.iter().enumerate() {
+            lines.push(format!("[^{}-{}]: {note}", self.index + 1, i + 1));
+        }
+        lines.join("\n")
     }
 
     /// Adds a paragraph to this section.

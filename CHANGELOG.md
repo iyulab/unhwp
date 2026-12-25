@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   they were always `null`. Markdown writes them (`> *Header: ...*` before the section, `> *Footer: ...*` after it) when
   asked: `RenderOptions::include_headers_footers` (`include_headers_footers` in Python and the options JSON,
   `IncludeHeadersFooters` in C#), `--include-headers-footers` on the command line.
+- **The memos of an HWPX document.** A memo on the text was left out without a word. It is an `InlineContent::Comment` with
+  its author, after the text it is about; Markdown and plain text write it as a footnote,
+  `[^1-2]: Comment by ...: ...`. `RenderOptions::include_comments` (`IncludeComments` in C#), on by default, and
+  `--no-comments` on the command line leave them out of the Markdown.
 
 ### Changed
 
@@ -21,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Plain text has the footnotes**, as references with their text after the section; they were left out, as they were from a
+  merged table written as HTML. An empty table cell no longer writes an empty line, and the command line's text output has
+  the tables nested in a cell, as the library's has.
+- **A footnote's text is not divided where its formatting changes.** Two runs of one word were written with a space
+  between them.
 - **A document gives the same JSON every time.** The styles came out in a different order on each run. In the Rust API the
   maps of `StyleRegistry` are now `BTreeMap`.
 - **The footnotes and endnotes of an HWP 5.0 file are notes.** A note's paragraphs were read as paragraphs of the body; it

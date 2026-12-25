@@ -241,6 +241,11 @@ each section).
 unhwp convert document.hwpx --include-headers-footers   # > *Header: ...* before a section, > *Footer: ...* after it
 ```
 
+### Comments
+
+The memos of an HWPX document are written as footnotes, `[^1-2]: Comment by ...: ...`; `--no-comments` leaves them out of the
+Markdown. The JSON has them either way.
+
 ### Commands
 
 ```bash

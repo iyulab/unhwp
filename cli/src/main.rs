@@ -119,6 +119,10 @@ struct ConvertArgs {
     #[arg(long)]
     include_headers_footers: bool,
 
+    /// Leave out the comments (memos) people left on the text
+    #[arg(long)]
+    no_comments: bool,
+
     /// Emit <!-- section N --> markers before each section in Markdown output
     #[arg(long)]
     section_markers: bool,
@@ -164,6 +168,10 @@ enum Commands {
         /// (`> *Header: ...*`, `> *Footer: ...*`)
         #[arg(long)]
         include_headers_footers: bool,
+
+        /// Leave out the comments (memos) people left on the text
+        #[arg(long)]
+        no_comments: bool,
 
         /// Maximum heading level (1-6, default: 4)
         #[arg(long, default_value = "4")]
@@ -335,6 +343,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 all: false,
                 no_images: false,
                 include_headers_footers: false,
+                no_comments: false,
                 section_markers: false,
                 quiet: false,
             };
@@ -360,6 +369,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             cleanup,
             refine,
             include_headers_footers,
+            no_comments,
             max_heading,
         } => {
             let pb = create_spinner("Parsing document...");
@@ -370,7 +380,8 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             let mut options = RenderOptions::default()
                 .with_table_fallback(table_mode.into())
                 .with_max_heading_level(max_heading)
-                .with_include_headers_footers(include_headers_footers);
+                .with_include_headers_footers(include_headers_footers)
+                .with_include_comments(!no_comments);
 
             if frontmatter {
                 options = options.with_frontmatter();
@@ -597,6 +608,7 @@ fn cmd_convert(args: ConvertArgs) -> Result<(), Box<dyn std::error::Error>> {
     let mut render_opts = RenderOptions::default()
         .with_frontmatter()
         .with_include_headers_footers(args.include_headers_footers)
+        .with_include_comments(!args.no_comments)
         .with_image_prefix(if images_dir.is_some() {
             format!("{}/", IMAGES_SUBDIR)
         } else {

@@ -101,6 +101,12 @@ public class MarkdownOptions
     public bool IncludeHeadersFooters { get; set; } = false;
 
     /// <summary>
+    /// Write the comments (memos) people left on the text: a reference where the comment is
+    /// and its text after the section, as a footnote's. Default: <see langword="true"/>.
+    /// </summary>
+    public bool IncludeComments { get; set; } = true;
+
+    /// <summary>
     /// The character that marks an unordered list item. Default: <c>'-'</c>.
     /// </summary>
     public char ListMarker { get; set; } = '-';
@@ -153,6 +159,7 @@ public class MarkdownOptions
                 PreserveLineBreaks,
                 IncludeEmptyParagraphs,
                 IncludeHeadersFooters,
+                IncludeComments,
                 ListMarker.ToString(),
                 ParagraphSpacing,
                 EscapeSpecialChars,
@@ -185,6 +192,7 @@ internal sealed record RenderOptionsJson(
     [property: JsonPropertyName("preserve_line_breaks")] bool PreserveLineBreaks,
     [property: JsonPropertyName("include_empty_paragraphs")] bool IncludeEmptyParagraphs,
     [property: JsonPropertyName("include_headers_footers")] bool IncludeHeadersFooters,
+    [property: JsonPropertyName("include_comments")] bool IncludeComments,
     [property: JsonPropertyName("list_marker")] string ListMarker,
     [property: JsonPropertyName("paragraph_spacing")] bool ParagraphSpacing,
     [property: JsonPropertyName("escape_special_chars")] bool EscapeSpecialChars,

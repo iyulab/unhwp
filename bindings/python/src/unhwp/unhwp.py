@@ -226,6 +226,9 @@ class RenderOptions:
         include_headers_footers: Write each section's page header before it and
             its page footer after it, as ``> *Header: ...*`` and
             ``> *Footer: ...*``.
+        include_comments: Write the comments (memos) people left on the text: a
+            reference where the comment is and its text after the section, as a
+            footnote's.
         list_marker: The character that marks an unordered list item.
         paragraph_spacing: A blank line after each paragraph.
         escape_special_chars: Escape text that would read as Markdown syntax.
@@ -243,6 +246,7 @@ class RenderOptions:
     preserve_line_breaks: bool = True
     include_empty_paragraphs: bool = False
     include_headers_footers: bool = False
+    include_comments: bool = True
     list_marker: str = "-"
     paragraph_spacing: bool = True
     escape_special_chars: bool = True
@@ -261,6 +265,7 @@ class RenderOptions:
             "preserve_line_breaks": self.preserve_line_breaks,
             "include_empty_paragraphs": self.include_empty_paragraphs,
             "include_headers_footers": self.include_headers_footers,
+            "include_comments": self.include_comments,
             "list_marker": self.list_marker,
             "paragraph_spacing": self.paragraph_spacing,
             "escape_special_chars": self.escape_special_chars,

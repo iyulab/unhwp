@@ -3,9 +3,9 @@
 use super::xml::{decode_text, resolve_general_ref};
 use crate::error::Result;
 use crate::model::{
-    Block, Equation, ImageRef, InlineContent, NumberingState, ParaHead, Paragraph, ParagraphStyle,
-    RunningHeads, RunningPlace, Section, StyleRegistry, Table, TableCell, TableRow, TextRun,
-    TextStyle, MAX_TABLE_NESTING,
+    Block, Comment, Equation, ImageRef, InlineContent, NumberingState, ParaHead, Paragraph,
+    ParagraphStyle, RunningHeads, RunningPlace, Section, StyleRegistry, Table, TableCell, TableRow,
+    TextRun, TextStyle, MAX_TABLE_NESTING,
 };
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -51,6 +51,8 @@ struct SectionParser<'a> {
     late_label: Option<String>,
     /// The section's running heads and feet, in document order.
     running: RunningHeads,
+    /// The comments whose text range has begun and not ended, by the ID of their field.
+    open_comments: Vec<(String, Comment)>,
 }
 
 impl<'a> SectionParser<'a> {
@@ -75,6 +77,7 @@ impl<'a> SectionParser<'a> {
             open_head: None,
             late_label: None,
             running: RunningHeads::default(),
+            open_comments: Vec::new(),
         }
     }
 
@@ -114,6 +117,15 @@ impl<'a> SectionParser<'a> {
             buf.clear();
         }
 
+        // A comment whose range the section does not end is kept, after everything.
+        if !self.open_comments.is_empty() {
+            let mut paragraph = Paragraph::new();
+            let left = self.open_comments.drain(..);
+            paragraph
+                .content
+                .extend(left.map(|(_, comment)| InlineContent::Comment(comment)));
+            section.content.push(Block::Paragraph(paragraph));
+        }
         std::mem::take(&mut self.running).store(section);
         Ok(())
     }
@@ -268,9 +280,19 @@ impl<'a> SectionParser<'a> {
                     {
                         buf.clear();
                         self.parse_running_head(place, &name)?;
+                    } else if is_memo(&e) && ctrl_depth == 1 && run_depth == 0 {
+                        let id = get_attr_string(&e, "id").unwrap_or_default();
+                        buf.clear();
+                        self.parse_memo(id)?;
+                    } else if name == "fieldEnd" && ctrl_depth == 1 && run_depth == 0 {
+                        // Only a memo's end divides the run; a hyperlink's leaves it whole.
+                        if let Some(comment) = self.end_memo(&e) {
+                            flush_text(&mut text, &text_style, paragraph);
+                            paragraph.content.push(InlineContent::Comment(comment));
+                        }
                     } else if name == "subList" && in_note {
                         buf.clear();
-                        note_text = self.parse_footnote_content()?;
+                        note_text = self.parse_note_text()?;
                     } else if name == "pic" {
                         // Start of picture element
                         in_pic = true;
@@ -305,6 +327,12 @@ impl<'a> SectionParser<'a> {
 
                     if name == "t" {
                         // Empty text element - skip
+                    } else if name == "fieldEnd" && ctrl_depth == 1 && run_depth == 0 {
+                        // Only a memo's end divides the run; a hyperlink's leaves it whole.
+                        if let Some(comment) = self.end_memo(&e) {
+                            flush_text(&mut text, &text_style, paragraph);
+                            paragraph.content.push(InlineContent::Comment(comment));
+                        }
                     } else if name == "secPr" {
                         self.note_section_properties(&e);
                     } else if (name == "nbSpace" || name == "fwSpace")
@@ -389,6 +417,59 @@ impl<'a> SectionParser<'a> {
         }
     }
 
+    /// Reads a memo: a `<hp:fieldBegin type="MEMO">` holding the author among its parameters
+    /// and what it says in a paragraph list. It is about the text up to its `<hp:fieldEnd>`,
+    /// and is placed there.
+    fn parse_memo(&mut self, id: String) -> Result<()> {
+        let mut comment = Comment::default();
+        let mut author = String::new();
+        let mut in_author = false;
+        let mut buf = Vec::new();
+        loop {
+            match self.reader.read_event_into(&mut buf) {
+                Ok(Event::Start(e)) => match get_local_name(&e).as_str() {
+                    "stringParam" => {
+                        in_author = get_attr_string(&e, "name").as_deref() == Some("Author");
+                    }
+                    "subList" => {
+                        buf.clear();
+                        comment.text = self.parse_note_text()?;
+                    }
+                    _ => {}
+                },
+                Ok(Event::Text(t)) if in_author => author.push_str(&decode_text(&t)),
+                Ok(Event::GeneralRef(r)) if in_author => {
+                    author.push_str(&resolve_general_ref(&r));
+                }
+                Ok(Event::End(e)) => match get_local_name_end(&e).as_str() {
+                    "stringParam" => in_author = false,
+                    "fieldBegin" => break,
+                    _ => {}
+                },
+                Ok(Event::Eof) => break,
+                Err(e) => return Err(crate::error::Error::XmlParse(e.to_string())),
+                _ => {}
+            }
+            buf.clear();
+        }
+        let author = author.trim();
+        comment.author = (!author.is_empty()).then(|| author.to_string());
+        if !comment.text.is_empty() {
+            self.open_comments.push((id, comment));
+        }
+        Ok(())
+    }
+
+    /// The memo whose field ends here, if the field is a memo's.
+    fn end_memo(&mut self, end: &quick_xml::events::BytesStart) -> Option<Comment> {
+        let id = get_attr_string(end, "beginIDRef")?;
+        let at = self
+            .open_comments
+            .iter()
+            .position(|(begun, _)| *begun == id)?;
+        Some(self.open_comments.remove(at).1)
+    }
+
     /// Parses a <hp:ctrl> control element.
     ///
     /// Handles various control types:
@@ -422,6 +503,14 @@ impl<'a> SectionParser<'a> {
                         }
                         "eqEdit" | "equation" => in_equation = true,
                         name if is_note(name) => in_footnote = true,
+                        "fieldBegin" if is_memo(&e) => {
+                            let id = get_attr_string(&e, "id").unwrap_or_default();
+                            buf.clear();
+                            self.parse_memo(id)?;
+                        }
+                        "fieldEnd" => paragraph
+                            .content
+                            .extend(self.end_memo(&e).map(InlineContent::Comment)),
                         "header" | "footer" => {
                             if let Some(place) = running_place(&name) {
                                 buf.clear();
@@ -447,7 +536,7 @@ impl<'a> SectionParser<'a> {
                         "subList" if in_footnote => {
                             // Footnote content is in subList > p elements
                             buf.clear();
-                            footnote_text = self.parse_footnote_content()?;
+                            footnote_text = self.parse_note_text()?;
                         }
                         _ => {}
                     }
@@ -455,7 +544,11 @@ impl<'a> SectionParser<'a> {
                 Ok(Event::Empty(e)) => {
                     let name = get_local_name(&e);
 
-                    if in_pic && name == "img" {
+                    if name == "fieldEnd" {
+                        paragraph
+                            .content
+                            .extend(self.end_memo(&e).map(InlineContent::Comment));
+                    } else if in_pic && name == "img" {
                         // Look for binaryItemIDRef attribute in <hc:img/> element
                         if let Some(id) = get_attr_string(&e, "binaryItemIDRef") {
                             paragraph.content.push(InlineContent::Image(
@@ -514,47 +607,49 @@ impl<'a> SectionParser<'a> {
         Ok(())
     }
 
-    /// Parses footnote content from subList element: the text of all its paragraphs, up to
-    /// the `</hp:subList>` that ends it (one inside it, a table cell's, does not).
-    fn parse_footnote_content(&mut self) -> Result<String> {
+    /// The text of a note's or memo's `<hp:subList>` on one line, up to the `</hp:subList>`
+    /// that ends it (one inside it, a table cell's, does not): what its text elements and its
+    /// equations' scripts hold, its paragraphs separated by a space.
+    fn parse_note_text(&mut self) -> Result<String> {
         let mut text = String::new();
         let mut buf = Vec::new();
         let mut depth = 1usize;
+        let mut in_text = false;
 
         loop {
             match self.reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    if get_local_name(&e) == "subList" {
-                        depth += 1;
+                Ok(Event::Start(e)) => match get_local_name(&e).as_str() {
+                    "subList" => depth += 1,
+                    "t" => in_text = true,
+                    "script" => {
+                        in_text = true;
+                        text.push(' ');
+                    }
+                    _ => {}
+                },
+                Ok(Event::Empty(e)) => {
+                    let name = get_local_name(&e);
+                    if matches!(name.as_str(), "lineBreak" | "tab" | "nbSpace" | "fwSpace") {
+                        text.push(' ');
                     }
                 }
-                Ok(Event::Text(t)) => {
-                    let s = decode_text(&t);
-                    // This site is not `<hp:t>`-scoped, so with trim_text(false)
-                    // it also receives inter-element indentation. Skip
-                    // whitespace-only events; join real fragments with a single
-                    // space (footnote paragraphs flatten to one line).
-                    let trimmed = s.trim();
-                    if !trimmed.is_empty() {
-                        if !text.is_empty() && !text.ends_with(' ') {
-                            text.push(' ');
-                        }
-                        text.push_str(trimmed);
-                    }
-                }
-                // An entity reference is real content, not inter-element
-                // whitespace, so append it directly (no trim/space-join).
-                Ok(Event::GeneralRef(r)) => {
-                    text.push_str(&resolve_general_ref(&r));
-                }
-                Ok(Event::End(e)) => {
-                    if get_local_name_end(&e) == "subList" {
+                Ok(Event::Text(t)) if in_text => text.push_str(&decode_text(&t)),
+                Ok(Event::GeneralRef(r)) if in_text => text.push_str(&resolve_general_ref(&r)),
+                Ok(Event::End(e)) => match get_local_name_end(&e).as_str() {
+                    "subList" => {
                         depth -= 1;
                         if depth == 0 {
                             break;
                         }
                     }
-                }
+                    "t" => in_text = false,
+                    "script" => {
+                        in_text = false;
+                        text.push(' ');
+                    }
+                    "p" => text.push(' '),
+                    _ => {}
+                },
                 Ok(Event::Eof) => break,
                 Err(e) => return Err(crate::error::Error::XmlParse(e.to_string())),
                 _ => {}
@@ -562,7 +657,7 @@ impl<'a> SectionParser<'a> {
             buf.clear();
         }
 
-        Ok(text.trim().to_string())
+        Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
     }
 
     /// Parses the paragraphs of an element that holds a paragraph list -- a `<hp:drawText>`
@@ -828,6 +923,11 @@ fn is_note(name: &str) -> bool {
         name,
         "footNote" | "endNote" | "fn" | "footnote" | "en" | "endnote"
     )
+}
+
+/// Whether a field is a memo (a comment on the text).
+fn is_memo(e: &quick_xml::events::BytesStart) -> bool {
+    get_local_name(e) == "fieldBegin" && get_attr_string(e, "type").as_deref() == Some("MEMO")
 }
 
 /// Which running head a control is, if it is one.
@@ -1561,6 +1661,52 @@ mod tests {
     }
 
     #[test]
+    fn a_memo_is_a_comment_after_the_text_it_is_about() {
+        // The memo's paragraphs have runs that divide a word, and its field ends in a later
+        // run. A hyperlink's field in between leaves the text around it one run.
+        let memo = |id: u8, said: &str| {
+            format!(
+                r#"<hp:ctrl><hp:fieldBegin id="{id}" type="MEMO"><hp:parameters><hp:stringParam name="ID">memo{id}</hp:stringParam><hp:stringParam name="Author"> 김 &amp; 이 </hp:stringParam></hp:parameters>
+                <hp:subList><hp:p><hp:run><hp:t>확</hp:t></hp:run><hp:run><hp:t>인 {said}</hp:t></hp:run></hp:p> <hp:p><hp:run><hp:t>둘째</hp:t></hp:run></hp:p></hp:subList></hp:fieldBegin></hp:ctrl>"#
+            )
+        };
+        let (one, open) = (memo(1, "바람"), memo(2, "안 끝남"));
+        let xml = format!(
+            r#"<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p><hp:run><hp:t>앞 </hp:t>{one}<hp:t>본</hp:t><hp:ctrl><hp:fieldBegin id="9" type="HYPERLINK"/></hp:ctrl><hp:ctrl><hp:fieldEnd beginIDRef="9"/></hp:ctrl><hp:t>문</hp:t></hp:run>
+            <hp:run><hp:ctrl><hp:fieldEnd beginIDRef="1"/></hp:ctrl><hp:t> 뒤</hp:t></hp:run></hp:p><hp:p><hp:run><hp:t>끝</hp:t>{open}</hp:run></hp:p></hs:sec>"#
+        );
+        let section = parse_section(&xml, 0, &StyleRegistry::new()).unwrap();
+        let items: Vec<Vec<String>> = section
+            .content
+            .iter()
+            .map(|block| {
+                let Block::Paragraph(p) = block else {
+                    panic!("a paragraph")
+                };
+                let show = |item: &InlineContent| match item {
+                    InlineContent::Text(run) => run.text.clone(),
+                    other => format!("[{}]", other.note().unwrap()),
+                };
+                p.content.iter().map(show).collect()
+            })
+            .collect();
+        assert_eq!(
+            items,
+            [
+                vec!["앞 본문", "[Comment by 김 & 이: 확인 바람 둘째]", " 뒤"],
+                vec!["끝"],
+                vec!["[Comment by 김 & 이: 확인 안 끝남 둘째]"],
+            ]
+        );
+        assert_eq!(
+            section.plain_text(),
+            "앞 본문[^1-1] 뒤\n끝\n[^1-2]\n\
+             [^1-1]: Comment by 김 & 이: 확인 바람 둘째\n\
+             [^1-2]: Comment by 김 & 이: 확인 안 끝남 둘째"
+        );
+    }
+
+    #[test]
     fn a_footnote_and_an_endnote_in_a_run_are_read_where_they_are_referenced() {
         // OWPML: the note is a control inside a run, its paragraphs in a paragraph list; the
         // number is an `autoNum` control there. Two paragraphs, the second after a table cell's
@@ -1618,9 +1764,9 @@ mod tests {
     #[test]
     fn test_footnote_text_clean_under_no_trim_reader() {
         // Pretty-printed footnote subList: with trim_text(false) every newline+
-        // indent is now a Text event. The whitespace-only-skip guard must drop
-        // them, and real fragments across runs join with a single space.
-        let xml = "<hs:sec xmlns:hp=\"x\"><hp:p><hp:ctrl><hp:fn>\n  <hp:subList>\n    <hp:p>\n      <hp:run><hp:t>각주</hp:t></hp:run>\n      <hp:run><hp:t>내용</hp:t></hp:run>\n    </hp:p>\n  </hp:subList>\n</hp:fn></hp:ctrl></hp:p></hs:sec>";
+        // indent is now a Text event, and none of it is the note's text. Runs
+        // join as they do in the body: a run may end in the middle of a word.
+        let xml = "<hs:sec xmlns:hp=\"x\"><hp:p><hp:ctrl><hp:fn>\n  <hp:subList>\n    <hp:p>\n      <hp:run><hp:t>각주 내</hp:t></hp:run>\n      <hp:run><hp:t>용</hp:t></hp:run>\n    </hp:p>\n  </hp:subList>\n</hp:fn></hp:ctrl></hp:p></hs:sec>";
         assert_eq!(footnote_texts(xml), vec!["각주 내용".to_string()]);
     }
 

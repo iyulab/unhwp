@@ -225,9 +225,17 @@ impl TableCell {
 
     /// Returns the plain text content of this cell.
     pub fn plain_text(&self) -> String {
+        self.text_with_notes(&mut |_| String::new())
+    }
+
+    /// The plain text, with what `reference` gives for each footnote and comment in its place.
+    pub(crate) fn text_with_notes(
+        &self,
+        reference: &mut dyn FnMut(&super::InlineContent) -> String,
+    ) -> String {
         self.content
             .iter()
-            .map(|p| p.plain_text())
+            .map(|p| p.text_with_notes(reference))
             .collect::<Vec<_>>()
             .join("\n")
     }

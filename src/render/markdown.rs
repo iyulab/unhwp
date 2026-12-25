@@ -143,11 +143,17 @@ impl MarkdownRenderer {
         self.open_items.borrow_mut().close_all();
     }
 
-    /// A footnote's reference, `[^section-n]`; its text is kept for the definition written
-    /// after the section.
-    fn note_reference(&self, text: &str) -> String {
+    /// The reference of a footnote or comment, `[^section-n]`; its text is kept for the
+    /// definition written after the section. Nothing for a comment the options leave out.
+    fn note_reference(&self, item: &InlineContent) -> String {
+        if matches!(item, InlineContent::Comment(_)) && !self.options.include_comments {
+            return String::new();
+        }
+        let Some(text) = item.note() else {
+            return String::new();
+        };
         let mut bodies = self.notes.bodies.borrow_mut();
-        bodies.push(text.to_string());
+        bodies.push(text);
         format!("[^{}-{}]", self.notes.section.get(), bodies.len())
     }
 
@@ -744,7 +750,9 @@ impl MarkdownRenderer {
         // unaffected: there is nothing to fall back from.
         if table.has_merged_cells() && self.options.table_fallback == TableFallback::Html {
             ensure_blank_line(output);
-            output.push_str(&render_table_html(table));
+            output.push_str(&render_table_html(table, &mut |item| {
+                self.note_reference(item)
+            }));
             output.push_str("\n\n");
             return;
         }
@@ -924,8 +932,8 @@ impl MarkdownRenderer {
                     output.push_str("[unhwp:equation-unsupported]");
                 }
             }
-            InlineContent::Footnote(text) => {
-                output.push_str(&self.note_reference(text));
+            InlineContent::Footnote(_) | InlineContent::Comment(_) => {
+                output.push_str(&self.note_reference(item));
             }
             InlineContent::Link { text, url } => {
                 let label = if self.options.escape_special_chars {
@@ -992,9 +1000,10 @@ fn leading_char(item: &InlineContent) -> Option<char> {
         InlineContent::Text(run) => run.text.chars().next(),
         InlineContent::LineBreak => Some('\n'),
         InlineContent::Image(_) => Some('!'),
-        InlineContent::Equation(_) | InlineContent::Footnote(_) | InlineContent::Link { .. } => {
-            Some('[')
-        }
+        InlineContent::Equation(_)
+        | InlineContent::Footnote(_)
+        | InlineContent::Comment(_)
+        | InlineContent::Link { .. } => Some('['),
     }
 }
 
@@ -1053,7 +1062,7 @@ fn escape_yaml(text: &str) -> String {
 /// Cell text is the plain text of the cell, not its Markdown: emphasis markers inside an
 /// HTML block are not rendered by most Markdown processors, so emitting them would read as
 /// literal asterisks. This matches what the sibling OOXML renderer does for the same case.
-fn render_table_html(table: &Table) -> String {
+fn render_table_html(table: &Table, note: &mut dyn FnMut(&InlineContent) -> String) -> String {
     let mut html = String::from("<table>\n");
     for row in &table.rows {
         html.push_str("  <tr>\n");
@@ -1066,7 +1075,7 @@ fn render_table_html(table: &Table) -> String {
             if cell.rowspan > 1 {
                 attrs.push_str(&format!(" rowspan=\"{}\"", cell.rowspan));
             }
-            let text = escape_html(&cell.plain_text());
+            let text = escape_html(&cell.text_with_notes(note));
             html.push_str(&format!("    <{tag}{attrs}>{text}</{tag}>\n"));
         }
         html.push_str("  </tr>\n");
@@ -1131,6 +1140,38 @@ fn lay_out(table: &Table, width: usize, fill: bool) -> Vec<Vec<Option<&TableCell
 mod tests {
     use super::*;
     use crate::model::{Block, ImageRef, Section, Table, TableCell, TableRow, TextStyle};
+
+    /// A merged table falls back to HTML; its cells' notes and comments still have their text.
+    #[test]
+    fn a_note_in_an_html_table_keeps_its_text() {
+        let mut cell = TableCell::text("total");
+        cell.colspan = 2;
+        let content = &mut cell.content[0].content;
+        content.push(InlineContent::Footnote("estimated".to_string()));
+        content.push(InlineContent::Comment(crate::model::Comment {
+            text: "by whom?".to_string(),
+            author: None,
+        }));
+        let mut table = Table::new();
+        for cells in [vec![cell], vec![TableCell::text("a"), TableCell::text("b")]] {
+            let mut row = TableRow::new();
+            row.cells = cells;
+            table.rows.push(row);
+        }
+        let mut document = Document::new();
+        let mut section = Section::new(0);
+        section.push_table(table);
+        document.sections.push(section);
+        let options = RenderOptions::default().with_table_fallback(TableFallback::Html);
+        let render =
+            |options: &RenderOptions| crate::render::render_markdown(&document, options).unwrap();
+        let markdown = render(&options);
+        assert!(markdown.contains("total[^1-1][^1-2]</"), "{markdown}");
+        assert!(markdown.contains("[^1-1]: estimated\n\n[^1-2]: Comment: by whom?"));
+        let without = render(&options.with_include_comments(false));
+        assert!(without.contains("total[^1-1]</"), "{without}");
+        assert!(!without.contains("by whom?"));
+    }
 
     /// The three ways a document is rendered write the page header and footer alike, and
     /// only when asked.

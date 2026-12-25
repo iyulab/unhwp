@@ -48,8 +48,34 @@ pub enum InlineContent {
     Equation(Equation),
     /// Footnote reference
     Footnote(String),
+    /// A comment (memo) someone left on the text before it
+    Comment(Comment),
     /// Hyperlink
     Link { text: String, url: String },
+}
+
+/// A comment (memo) on a document's text: not part of the text it is about.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Comment {
+    /// What it says, on one line
+    pub text: String,
+    /// Who wrote it, where the document says
+    pub author: Option<String>,
+}
+
+impl InlineContent {
+    /// The text of a footnote or comment, which is written apart from the text it is anchored
+    /// in; a comment's says that it is one. `None` for anything else.
+    pub fn note(&self) -> Option<String> {
+        match self {
+            InlineContent::Footnote(text) => Some(text.clone()),
+            InlineContent::Comment(Comment { text, author }) => Some(match author {
+                Some(author) => format!("Comment by {author}: {text}"),
+                None => format!("Comment: {text}"),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// A paragraph containing inline content.
@@ -93,8 +119,16 @@ impl Paragraph {
         self.content.push(InlineContent::LineBreak);
     }
 
-    /// Returns the plain text content of this paragraph.
+    /// Returns the plain text content of this paragraph, without its footnotes and comments.
     pub fn plain_text(&self) -> String {
+        self.text_with_notes(&mut |_| String::new())
+    }
+
+    /// The plain text, with what `reference` gives for each footnote and comment in its place.
+    pub(crate) fn text_with_notes(
+        &self,
+        reference: &mut dyn FnMut(&InlineContent) -> String,
+    ) -> String {
         let mut result = String::new();
         for item in &self.content {
             match item {
@@ -104,7 +138,10 @@ impl Paragraph {
                 // The script is the equation's textual content — dropping it
                 // would silently lose data on the plain-text surface.
                 InlineContent::Equation(eq) => result.push_str(&eq.script),
-                _ => {}
+                InlineContent::Footnote(_) | InlineContent::Comment(_) => {
+                    result.push_str(&reference(item));
+                }
+                InlineContent::Image(_) => {}
             }
         }
         result
@@ -153,7 +190,7 @@ impl Paragraph {
             InlineContent::Text(run) => !run.text.trim().is_empty(),
             InlineContent::Link { text, .. } => !text.trim().is_empty(),
             InlineContent::Footnote(text) => !text.trim().is_empty(),
-            InlineContent::Equation(_) => true,
+            InlineContent::Equation(_) | InlineContent::Comment(_) => true,
             _ => false,
         });
 
