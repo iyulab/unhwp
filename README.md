@@ -677,7 +677,7 @@ unhwp maintains document structure during conversion:
 ## Benchmarks
 
 Two public benchmarks have scored unhwp beside other HWP/HWPX parsers. The figures are theirs, for the versions
-they ran; what our own run of the published 0.26.0 gives is below them. Both are small, recent and each the work of
+they ran; what our own run of the published 0.27.0 gives is below them. Both are small, recent and each the work of
 one author.
 
 **[hwp-parser-bench](https://github.com/RionHwang0/hwp-parser-bench)** (results of 2026-12-05, read at `0cd38e8`) —
@@ -702,16 +702,15 @@ unhwp 0.24.2 among nine HWPX and eight HWP entries, on government press releases
 | All tables (TEDS) | 0.389 | **0.996** (rhwp-python) |
 | Characters of HWP files without an HWPX twin (F1) | **0.999** | **0.999** (pyhwp) |
 
-**unhwp 0.26.0, run by us** on 2026-12-23, on Windows, with both scorers unchanged. The versions above, run the same way, gave the
+**unhwp 0.27.0, run by us** on 2026-12-26, on Windows, with both scorers unchanged. The versions above, run the same way, gave the
 published scores back.
 
 - *hwp-parser-bench*: 100.0 on all four HWPX measures over 101 files, and 98.6 for the text of the 93 HWP files. That is
   not a gain over 0.24.2, which scores the same on those tables: four HWPX files have changed at their source and could
   not be used, and one of them is the file 0.24.2 lost its table points on.
 - *hwp-parse-bench*: NID 0.996; every other figure in its table is the same as for 0.23.1.
-- The first benchmark's generated documents also score headings, where 0.26.0 finds 40% of them: it does not read the
-  first outline level (개요 1) as a heading. Versions after it do. That
-  was found on these documents, so for those versions they are not a held-out test.
+- The first benchmark's generated documents also score headings: 100%, where 0.26.0 found 40% of them, not reading the
+  first outline level (개요 1) as a heading. That was found on these documents, so they are not a held-out test of it.
 
 What they show unhwp does not do:
 
