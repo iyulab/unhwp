@@ -52,6 +52,8 @@ pub enum TagId {
     ShapeComponentContainer = 86,
     CtrlData = 87,
     EqEdit = 88,
+    /// The text of a memo, after the body of the last section
+    MemoList = 93,
 
     // Unknown tag
     Unknown = 0xFFFF,
@@ -101,6 +103,7 @@ impl From<u16> for TagId {
             86 => TagId::ShapeComponentContainer,
             87 => TagId::CtrlData,
             88 => TagId::EqEdit,
+            93 => TagId::MemoList,
             _ => TagId::Unknown,
         }
     }

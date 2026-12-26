@@ -140,9 +140,30 @@ impl Hwp5Parser {
         // references in multi-section documents.
         let is_compressed = self.is_compressed();
         let mut picture_counter: u32 = 0;
+        // What the memos say is in the last section, whichever section they are about.
+        let mut last_section =
+            section_names
+                .last()
+                .filter(|_| opts.extract_text)
+                .and_then(|last| {
+                    self.container
+                        .read_stream_decompressed(last, is_compressed)
+                        .ok()
+                });
+        let mut memos = last_section
+            .as_deref()
+            .map(bodytext::Memos::read)
+            .unwrap_or_default();
+        // Only one section is held at a time; the last is kept when it is the first.
+        if section_count > 1 {
+            last_section = None;
+        }
 
         for (index, name) in section_names.iter().enumerate() {
-            let data = self.container.read_stream_decompressed(name, is_compressed);
+            let data = match last_section.take() {
+                Some(data) => Ok(data),
+                None => self.container.read_stream_decompressed(name, is_compressed),
+            };
 
             match data {
                 Err(e) if opts.error_mode == crate::parse_options::ErrorMode::Lenient => {
@@ -159,7 +180,13 @@ impl Hwp5Parser {
                     }
                 }
                 Ok(bytes) => {
-                    match bodytext::parse_section(&bytes, index, &styles, &mut picture_counter) {
+                    match bodytext::parse_section(
+                        &bytes,
+                        index,
+                        &styles,
+                        &mut picture_counter,
+                        &mut memos,
+                    ) {
                         Err(e) if opts.error_mode == crate::parse_options::ErrorMode::Lenient => {
                             if f(ParseEvent::SectionFailed { index, error: e })
                                 == ControlFlow::Break(())
@@ -250,6 +277,12 @@ impl Hwp5Parser {
         // One counter across all sections keeps BinId references correct in
         // multi-section documents. Iterating in index order also keeps the output ordered.
         let mut picture_counter: u32 = 0;
+        // What the memos say is in the last section, whichever section they are about.
+        let mut memos = section_data
+            .last()
+            .filter(|_| opts.extract_text)
+            .map(|(_, data)| bodytext::Memos::read(data))
+            .unwrap_or_default();
         let mut sections = Vec::with_capacity(section_data.len());
         for (index, data) in &section_data {
             // Structure only -- see `ParseOptions::extract_text`. Same shape as the HWPX and
@@ -258,7 +291,7 @@ impl Hwp5Parser {
                 sections.push(Section::new(*index));
                 continue;
             }
-            match bodytext::parse_section(data, *index, &styles, &mut picture_counter) {
+            match bodytext::parse_section(data, *index, &styles, &mut picture_counter, &mut memos) {
                 Ok(section) => sections.push(section),
                 Err(_) if lenient => skipped.push(*index),
                 Err(e) => return Err(e),

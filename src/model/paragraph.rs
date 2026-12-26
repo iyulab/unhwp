@@ -63,6 +63,40 @@ pub struct Comment {
     pub author: Option<String>,
 }
 
+/// Places a section's memos in its paragraphs.
+///
+/// A memo is written where the text it is about ends. A reply is a memo of its own on the same
+/// text, inside the one it answers, so it ends first; memos that end together are written in the
+/// order they begin, the question before its answers.
+#[derive(Debug, Default)]
+pub(crate) struct MemoOrder {
+    /// When each memo placed so far began.
+    begun: Vec<usize>,
+}
+
+impl MemoOrder {
+    pub(crate) fn place(
+        &mut self,
+        content: &mut Vec<InlineContent>,
+        begun: usize,
+        comment: Comment,
+    ) {
+        let together = content
+            .iter()
+            .rev()
+            .take_while(|item| matches!(item, InlineContent::Comment(_)))
+            .count()
+            .min(self.begun.len());
+        let later = self.begun[self.begun.len() - together..]
+            .iter()
+            .rev()
+            .take_while(|&&other| other > begun)
+            .count();
+        content.insert(content.len() - later, InlineContent::Comment(comment));
+        self.begun.insert(self.begun.len() - later, begun);
+    }
+}
+
 impl InlineContent {
     /// The text of a footnote or comment, which is written apart from the text it is anchored
     /// in; a comment's says that it is one. `None` for anything else.

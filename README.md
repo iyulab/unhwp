@@ -243,7 +243,7 @@ unhwp convert document.hwpx --include-headers-footers   # > *Header: ...* before
 
 ### Comments
 
-The memos of an HWPX document, and the hidden comments of HWPX and HWP 5.0, are written as footnotes,
+The memos and hidden comments of a document are written as footnotes,
 `[^1-2]: Comment by ...: ...`; `--no-comments` leaves them out of the Markdown. The JSON has them either way.
 
 ### Commands

@@ -1,9 +1,9 @@
 //! BodyText section parsing for HWP 5.0.
 
-use super::record::{Record, RecordIterator, TagId};
+use super::record::{Record, RecordHeader, RecordIterator, TagId};
 use crate::error::Result;
 use crate::model::{
-    Block, Comment, ImageRef, InlineContent, NumberingState, Paragraph, ParagraphStyle,
+    Block, Comment, ImageRef, InlineContent, MemoOrder, NumberingState, Paragraph, ParagraphStyle,
     RunningHeads, RunningPlace, Section, StyleRegistry, Table, TableCell, TableRow, TextRun,
     TextStyle, MAX_TABLE_NESTING,
 };
@@ -75,12 +75,14 @@ mod control_char {
     pub const TITLE_MARK: u16 = 0x0018;
 }
 
-/// Parses a BodyText section stream into a Section.
+/// Parses a BodyText section stream into a Section, placing the document's memos that are
+/// about its text.
 pub fn parse_section(
     data: &[u8],
     section_index: usize,
     styles: &StyleRegistry,
     picture_counter: &mut u32,
+    memos: &mut Memos,
 ) -> Result<Section> {
     // Collect all records into a Vec for indexed access. A malformed record fails the
     // section -- the same contract `docinfo::parse_docinfo` keeps -- so the caller's
@@ -90,7 +92,7 @@ pub fn parse_section(
     let mut section = Section::new(section_index);
     let mut paragraph_context = ParagraphContext::new();
     let mut numbering = NumberingState::new();
-    let mut asides = Asides::new(&records);
+    let mut asides = Asides::new(&records, memos);
     // Track which records to skip (already processed as part of table)
     let mut skip_until_idx: usize = 0;
 
@@ -129,8 +131,7 @@ pub fn parse_section(
             }
 
             TagId::ParaText => {
-                let text_data = record.data();
-                parse_para_text(text_data, &mut paragraph_context, picture_counter, styles)?;
+                asides.read_text(record, &mut paragraph_context, picture_counter, styles)?;
             }
 
             TagId::ParaCharShape => {
@@ -182,6 +183,19 @@ pub fn parse_section(
                     let block = &records[idx..skip_until_idx];
                     asides.read(aside, block, styles, picture_counter, 0)?;
                 }
+            }
+
+            TagId::MemoList => {
+                skip_until_idx = find_memo_end(&records, idx);
+                // The text was read ahead. A memo no text is marked with is kept, here.
+                if let Some(memo) = asides.memos.take(memo_number(record.data())) {
+                    if !paragraph_context.in_paragraph {
+                        paragraph_context.start(ParagraphStyle::default());
+                    }
+                    paragraph_context.push_memo(memo);
+                }
+                let block = &records[idx..skip_until_idx];
+                asides.read(Aside::Note, block, styles, picture_counter, 0)?;
             }
 
             TagId::EqEdit => {
@@ -242,21 +256,129 @@ impl Aside {
     }
 }
 
+/// The memos of a document, by their numbers.
+///
+/// A memo on the text is a field around it. The field's control holds the author, the mark that
+/// ends the field the memo's number, and what the memo says is a `HWPTAG_MEMO_LIST` record under
+/// the last paragraph of the document's last section, whichever section the field is in.
+#[derive(Default)]
+pub struct Memos(HashMap<u32, Memo>);
+
+struct Memo {
+    comment: Comment,
+    /// When the memo's field begins, among the section's.
+    begun: usize,
+}
+
+impl Memos {
+    /// Reads what the memos say from the document's last section. Damage in it is reported when
+    /// the section is parsed.
+    pub fn read(last_section: &[u8]) -> Self {
+        let Some(lists) = first_memo_list(last_section) else {
+            return Self::default();
+        };
+        let records: Vec<Record> = RecordIterator::new(lists).map_while(Result::ok).collect();
+        let mut memos = HashMap::new();
+        for (idx, record) in records.iter().enumerate() {
+            let (TagId::MemoList, Some(number)) = (record.tag(), memo_number(record.data())) else {
+                continue;
+            };
+            let text = note_text(&records[idx + 1..find_memo_end(&records, idx)]);
+            let comment = Comment { text, author: None };
+            let begun = number as usize;
+            memos.insert(number, Memo { comment, begun });
+        }
+        Self(memos)
+    }
+
+    /// The memo of this number, if it has not been placed.
+    fn take(&mut self, number: Option<u32>) -> Option<Memo> {
+        self.0.remove(&number?)
+    }
+
+    /// Notes the author a field's control names, if the field is a memo's: its command is
+    /// `MEMO/<shape>/<number>/<time>/<time>/<author>/\;;`.
+    fn note_field(&mut self, control: &[u8], begun: usize) {
+        // The control ID (4 bytes), properties (4 + 1) and the command's length (2).
+        const COMMAND_OFFSET: usize = 11;
+        let Some(&[_, _, _, b'%', _, _, _, _, _, low, high]) = control.first_chunk() else {
+            return;
+        };
+        let end = COMMAND_OFFSET + 2 * usize::from(u16::from_le_bytes([low, high]));
+        let Some(command) = control.get(COMMAND_OFFSET..end) else {
+            return;
+        };
+        let (units, _) = command.as_chunks::<2>();
+        let units: Vec<u16> = units.iter().map(|&unit| u16::from_le_bytes(unit)).collect();
+        let command = String::from_utf16_lossy(&units);
+        let Some(parts) = command.strip_prefix("MEMO/") else {
+            return;
+        };
+        let mut parts = parts.splitn(5, '/').skip(1);
+        let number = parts.next().and_then(|number| number.parse().ok());
+        let Some(memo) = number.and_then(|number: u32| self.0.get_mut(&number)) else {
+            return;
+        };
+        memo.begun = begun;
+        let author = parts.nth(2).unwrap_or_default();
+        let author = author.rsplit_once('/').map_or(author, |(author, _)| author);
+        memo.comment.author = Some(author.trim().to_string()).filter(|author| !author.is_empty());
+    }
+}
+
+/// A section's records from its first memo on. They follow the whole body, which is stepped
+/// over here without being read.
+fn first_memo_list(section: &[u8]) -> Option<&[u8]> {
+    let mut rest = section;
+    loop {
+        let (header, consumed) = RecordHeader::parse(rest).ok()?;
+        if header.tag() == TagId::MemoList {
+            return Some(rest);
+        }
+        rest = rest.get(consumed..)?.get(header.size as usize..)?;
+    }
+}
+
+/// The number a memo's list record starts with.
+fn memo_number(list: &[u8]) -> Option<u32> {
+    list.first_chunk().map(|&number| u32::from_le_bytes(number))
+}
+
+/// The number of the memo whose text ends at a field-end mark, from the 14 bytes after the mark:
+/// the field's ID (3 bytes; `%%me` is a memo's), 5 more, then the number.
+fn memo_ended(mark: &[u8]) -> Option<u32> {
+    mark.strip_prefix(b"em%")?.get(5..).and_then(memo_number)
+}
+
+/// The end of a memo's records: its paragraphs are on the level of the list record itself, as
+/// the next memo's list is.
+fn find_memo_end(records: &[Record], start_idx: usize) -> usize {
+    let end = find_block_end(records, start_idx, records[start_idx].level());
+    records[start_idx + 1..end]
+        .iter()
+        .position(|record| record.tag() == TagId::MemoList)
+        .map_or(end, |next| start_idx + 1 + next)
+}
+
 /// What a section says outside its body: its notes and comments, and its running heads.
 ///
 /// A note's control header follows the text of the paragraph that references it, and a table
 /// in that paragraph may come between the two, so the notes are read before the walk.
-#[derive(Default)]
-struct Asides {
+struct Asides<'a> {
     /// The notes and hidden comments of each paragraph that has any, keyed by its header's
     /// offset in the stream.
     notes: HashMap<u64, VecDeque<InlineContent>>,
     running: RunningHeads,
+    memos: &'a mut Memos,
 }
 
-impl Asides {
-    fn new(records: &[Record]) -> Self {
-        let mut asides = Self::default();
+impl<'a> Asides<'a> {
+    fn new(records: &[Record], memos: &'a mut Memos) -> Self {
+        let mut asides = Self {
+            notes: HashMap::new(),
+            running: RunningHeads::default(),
+            memos,
+        };
         // The paragraph headers the current record is under, as (level, offset).
         let mut open: Vec<(u16, u64)> = Vec::new();
         let mut idx = 0;
@@ -266,6 +388,9 @@ impl Asides {
                 open.pop();
             }
             idx += 1;
+            if record.tag() == TagId::CtrlHeader {
+                asides.memos.note_field(record.data(), idx);
+            }
             if record.tag() == TagId::ParaHeader {
                 open.push((level, record.offset));
             } else if record.tag() == TagId::CtrlHeader {
@@ -292,6 +417,22 @@ impl Asides {
         self.notes.remove(&paragraph.offset).unwrap_or_default()
     }
 
+    /// Reads a paragraph's text, placing the memos that are about it.
+    fn read_text(
+        &mut self,
+        record: &Record,
+        context: &mut ParagraphContext,
+        picture_counter: &mut u32,
+        styles: &StyleRegistry,
+    ) -> Result<()> {
+        // The context holds the memos while it reads; they come back whether or not it fails,
+        // for the sections that follow.
+        std::mem::swap(&mut context.memos, self.memos);
+        let read = parse_para_text(record.data(), context, picture_counter, styles);
+        std::mem::swap(&mut context.memos, self.memos);
+        read
+    }
+
     /// Reads the records of an aside, its control header first.
     fn read(
         &mut self,
@@ -309,6 +450,9 @@ impl Asides {
         // are read here for what they report -- damage, and the pictures that later ones are
         // numbered after.
         let mut numbering = NumberingState::new();
+        let running = matches!(aside, Aside::Running(_));
+        // Nor is a memo placed in paragraphs that are not kept.
+        let memos = (!running).then(|| std::mem::take(self.memos));
         let content = parse_cell_content(
             block,
             styles,
@@ -316,7 +460,11 @@ impl Asides {
             &mut numbering,
             self,
             depth + 1,
-        )?;
+        );
+        if let Some(memos) = memos {
+            *self.memos = memos;
+        }
+        let content = content?;
         if let Aside::Running(place) = aside {
             let tables = content.nested_tables.into_iter().map(Block::Table);
             let paragraphs = content.paragraphs.into_iter().map(Block::Paragraph);
@@ -441,7 +589,7 @@ fn parse_table_records(
         styles,
         picture_counter,
         &mut NumberingState::new(),
-        &mut Asides::new(records),
+        &mut Asides::new(records, &mut Memos::default()),
         0,
     )
 }
@@ -452,7 +600,7 @@ fn parse_table_records_nested(
     styles: &StyleRegistry,
     picture_counter: &mut u32,
     numbering: &mut NumberingState,
-    asides: &mut Asides,
+    asides: &mut Asides<'_>,
     depth: usize,
 ) -> Result<Option<Table>> {
     if records.is_empty() {
@@ -603,7 +751,7 @@ fn parse_cell_content(
     styles: &StyleRegistry,
     picture_counter: &mut u32,
     numbering: &mut NumberingState,
-    asides: &mut Asides,
+    asides: &mut Asides<'_>,
     depth: usize,
 ) -> Result<CellData> {
     let mut paragraphs = Vec::new();
@@ -706,7 +854,7 @@ fn parse_cell_content(
             }
 
             TagId::ParaText => {
-                parse_para_text(record.data(), &mut para_context, picture_counter, styles)?;
+                asides.read_text(record, &mut para_context, picture_counter, styles)?;
             }
 
             TagId::ParaCharShape => {
@@ -771,6 +919,9 @@ struct ParagraphContext {
     pending_equations: VecDeque<usize>,
     /// The texts of the paragraph's notes not placed yet, in the order it references them.
     notes: VecDeque<InlineContent>,
+    /// The document's memos, while text is read ([`Asides::read_text`]).
+    memos: Memos,
+    memo_order: MemoOrder,
     /// The number or bullet the paragraph is shown with, written in front of its text when
     /// the paragraph is finished.
     label: Option<String>,
@@ -791,6 +942,8 @@ impl ParagraphContext {
             content_wchar_positions: Vec::new(),
             pending_equations: VecDeque::new(),
             notes: VecDeque::new(),
+            memos: Memos::default(),
+            memo_order: MemoOrder::default(),
             label: None,
         }
     }
@@ -857,6 +1010,18 @@ impl ParagraphContext {
         }
         self.flush_text();
         self.content.push(note);
+        self.content_wchar_positions.push(Vec::new());
+    }
+
+    /// Places a memo here, where the text it is about ends.
+    fn push_memo(&mut self, memo: Memo) {
+        if memo.comment.text.is_empty() {
+            return;
+        }
+        self.flush_text();
+        self.memo_order
+            .place(&mut self.content, memo.begun, memo.comment);
+        // As the memos it may have gone before have none either.
         self.content_wchar_positions.push(Vec::new());
     }
 
@@ -1141,9 +1306,18 @@ fn parse_para_text(
                 context.push_char('\t');
             }
 
+            // The end of a field: a hyperlink, a memo, etc.
+            control_char::FIELD_END => {
+                if let Some(mark) = data.get(i..i + 14) {
+                    if let Some(memo) = context.memos.take(memo_ended(mark)) {
+                        context.push_memo(memo);
+                    }
+                    i += 14;
+                }
+            }
+
             // === INLINE controls (size = 8 WCHARs) - skip 14 bytes ===
-            control_char::FIELD_END // 0x04 - hyperlink end, etc.
-            | control_char::INLINE_RESERVED_1 // 0x05
+            control_char::INLINE_RESERVED_1 // 0x05
             | control_char::INLINE_RESERVED_2 // 0x06
             | control_char::INLINE_RESERVED_3 // 0x07
             | control_char::INLINE_TITLE_MARK // 0x08
@@ -1238,8 +1412,18 @@ fn parse_char_shape_positions(
 
 #[cfg(test)]
 mod tests {
-    use super::super::record::RecordHeader;
     use super::*;
+
+    /// Parses a section that is the whole of its document.
+    fn parse_section(
+        data: &[u8],
+        section_index: usize,
+        styles: &StyleRegistry,
+        picture_counter: &mut u32,
+    ) -> Result<Section> {
+        let mut memos = Memos::read(data);
+        super::parse_section(data, section_index, styles, picture_counter, &mut memos)
+    }
     use crate::model::{InlineContent, StyleRegistry, TextStyle};
 
     fn record(tag: u16, level: u16, data: Vec<u8>) -> Record {
@@ -2026,6 +2210,158 @@ mod tests {
             items(paragraph),
             ["a", "[comment: check this]", "b", "[note]"]
         );
+    }
+
+    /// The end of a memo's field: its ID, five bytes, and the memo's number.
+    fn memo_end(number: u8) -> Vec<u8> {
+        let mut data = vec![4, 0];
+        data.extend_from_slice(b"em%\0\x01\xff\xff\0");
+        data.extend_from_slice(&[number, 0, 0, 0, 4, 0]);
+        data
+    }
+
+    /// The control of a memo's field, as Hangul writes it.
+    fn memo_field(level: u16, number: u8, author: &str) -> Vec<u8> {
+        let command = format!("MEMO/65535/{number}/1112218336/31288509/{author}/\\;;");
+        let mut data = b"knu%\x01\x80\0\0\0".to_vec();
+        data.extend_from_slice(&(command.encode_utf16().count() as u16).to_le_bytes());
+        data.extend(utf16_bytes(&command));
+        data.extend_from_slice(&[0xb7, 0x8b, 0xd5, 0x49, number, 0, 0, 0]);
+        make_record(TagId::CtrlHeader as u16, level, &data)
+    }
+
+    /// What a memo says: its list, on the level of its paragraphs.
+    fn memo_list(number: u8, paragraphs: &[&str]) -> Vec<u8> {
+        let mut stream = make_record(TagId::MemoList as u16, 1, &[number, 0, 0, 0]);
+        stream.extend(make_record(TagId::ListHeader as u16, 1, &[0u8; 16]));
+        for text in paragraphs {
+            stream.extend(numbered_paragraph(1, 0, text));
+        }
+        stream
+    }
+
+    fn memo_begin() -> Vec<u8> {
+        control(0x03, b"em%%")
+    }
+
+    /// The records of a document Hangul saved: a memo on some text and its reply, then a memo
+    /// about nothing but its place.
+    #[test]
+    fn a_memo_is_a_comment_where_the_text_it_is_about_ends() {
+        let mut stream = para_header_of(0, 0);
+        stream.extend(text_record(
+            1,
+            &[
+                utf16_bytes("a "),
+                memo_begin(),
+                memo_begin(),
+                utf16_bytes("word"),
+                memo_end(2),
+                memo_end(1),
+                utf16_bytes(" after"),
+                control(0x03, b"klh%"),
+                utf16_bytes(" link"),
+                [&[4, 0][..], b"klh\0", &[0; 10]].concat(),
+                memo_begin(),
+                memo_end(3),
+            ],
+        ));
+        stream.extend(memo_field(1, 1, "Kim/Lee"));
+        stream.extend(memo_field(1, 2, "Park"));
+        stream.extend(memo_field(1, 3, ""));
+        stream.extend(memo_list(1, &["is this", "right?"]));
+        stream.extend(memo_list(2, &["yes"]));
+        stream.extend(memo_list(3, &["here"]));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        let [Block::Paragraph(paragraph)] = &section.content[..] else {
+            panic!("one paragraph: {:?}", section.content);
+        };
+        assert_eq!(
+            items(paragraph),
+            [
+                "a word",
+                "[comment: is this right?]",
+                "[comment: yes]",
+                " after link",
+                "[comment: here]"
+            ]
+        );
+        let authors: Vec<_> = paragraph
+            .content
+            .iter()
+            .filter_map(|item| match item {
+                InlineContent::Comment(comment) => Some(comment.author.as_deref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(authors, [Some("Kim/Lee"), Some("Park"), None]);
+    }
+
+    /// The memos of every section are in the last one.
+    #[test]
+    fn a_memo_is_placed_in_the_section_its_text_is_in() {
+        let mut first = para_header_of(0, 0);
+        first.extend(text_record(
+            1,
+            &[memo_begin(), utf16_bytes("text"), memo_end(4)],
+        ));
+        first.extend(memo_field(1, 4, "Kim"));
+        let mut last = numbered_paragraph(0, 0, "end");
+        last.extend(memo_list(4, &["remark"]));
+
+        let styles = numbered_styles();
+        let mut memos = Memos::read(&last);
+        let section = super::parse_section(&first, 0, &styles, &mut 0, &mut memos).unwrap();
+        let [Block::Paragraph(paragraph)] = &section.content[..] else {
+            panic!("one paragraph: {:?}", section.content);
+        };
+        assert_eq!(items(paragraph), ["text", "[comment: remark]"]);
+        let section = super::parse_section(&last, 1, &styles, &mut 0, &mut memos).unwrap();
+        assert_eq!(texts(&section), ["end"]);
+    }
+
+    /// One whose mark is not found, or is in a note's text, is not lost, and one whose list is
+    /// not there leaves the text as it is.
+    #[test]
+    fn a_memo_no_text_is_marked_with_is_kept_at_the_end() {
+        let mut stream = para_header_of(0, 0);
+        stream.extend(text_record(
+            1,
+            &[
+                utf16_bytes("a"),
+                memo_end(9),
+                utf16_bytes("b"),
+                control(0x11, b"  nf"),
+            ],
+        ));
+        let mut in_note = para_header_of(2, 0);
+        in_note.extend(text_record(3, &[utf16_bytes("note"), memo_end(1)]));
+        stream.extend(control_records(1, b"  nf", &[in_note]));
+        stream.extend(memo_list(1, &["one"]));
+        stream.extend(memo_list(2, &["two"]));
+        stream.extend(memo_list(3, &[""]));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        let [Block::Paragraph(paragraph)] = &section.content[..] else {
+            panic!("one paragraph: {:?}", section.content);
+        };
+        assert_eq!(
+            items(paragraph),
+            ["ab", "[note]", "[comment: one]", "[comment: two]"]
+        );
+    }
+
+    /// Damage in a memo fails the section, as damage in its body does, and a list cut short is
+    /// no memo.
+    #[test]
+    fn a_malformed_memo_fails_the_section() {
+        let mut stream = numbered_paragraph(0, 0, "body");
+        stream.extend(make_record(TagId::MemoList as u16, 1, &[1, 0]));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        assert_eq!(texts(&section), ["body"]);
+        stream.extend(memo_list(1, &[]));
+        stream.extend(para_header_of(1, 0));
+        stream.extend(make_record(TagId::ParaText as u16, 2, &[0x41]));
+        assert!(parse_section(&stream, 0, &numbered_styles(), &mut 0).is_err());
     }
 
     /// What a section's master pages draw behind every page is not the body's text, and is

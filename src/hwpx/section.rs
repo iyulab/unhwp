@@ -3,9 +3,9 @@
 use super::xml::{decode_text, resolve_general_ref};
 use crate::error::Result;
 use crate::model::{
-    Block, Comment, Equation, ImageRef, InlineContent, NumberingState, ParaHead, Paragraph,
-    ParagraphStyle, RunningHeads, RunningPlace, Section, StyleRegistry, Table, TableCell, TableRow,
-    TextRun, TextStyle, MAX_TABLE_NESTING,
+    Block, Comment, Equation, ImageRef, InlineContent, MemoOrder, NumberingState, ParaHead,
+    Paragraph, ParagraphStyle, RunningHeads, RunningPlace, Section, StyleRegistry, Table,
+    TableCell, TableRow, TextRun, TextStyle, MAX_TABLE_NESTING,
 };
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -51,8 +51,19 @@ struct SectionParser<'a> {
     late_label: Option<String>,
     /// The section's running heads and feet, in document order.
     running: RunningHeads,
-    /// The comments whose text range has begun and not ended, by the ID of their field.
-    open_comments: Vec<(String, Comment)>,
+    /// The memos whose text range has begun and not ended, in the order they begin.
+    open_memos: Vec<OpenMemo>,
+    /// How many memos have begun.
+    memos_begun: usize,
+    memo_order: MemoOrder,
+}
+
+/// A memo whose text range has begun.
+struct OpenMemo {
+    /// The ID of its field, which the range's end refers to.
+    id: String,
+    begun: usize,
+    comment: Comment,
 }
 
 impl<'a> SectionParser<'a> {
@@ -77,7 +88,9 @@ impl<'a> SectionParser<'a> {
             open_head: None,
             late_label: None,
             running: RunningHeads::default(),
-            open_comments: Vec::new(),
+            open_memos: Vec::new(),
+            memos_begun: 0,
+            memo_order: MemoOrder::default(),
         }
     }
 
@@ -118,12 +131,12 @@ impl<'a> SectionParser<'a> {
         }
 
         // A comment whose range the section does not end is kept, after everything.
-        if !self.open_comments.is_empty() {
+        if !self.open_memos.is_empty() {
             let mut paragraph = Paragraph::new();
-            let left = self.open_comments.drain(..);
+            let left = self.open_memos.drain(..);
             paragraph
                 .content
-                .extend(left.map(|(_, comment)| InlineContent::Comment(comment)));
+                .extend(left.map(|memo| InlineContent::Comment(memo.comment)));
             section.content.push(Block::Paragraph(paragraph));
         }
         std::mem::take(&mut self.running).store(section);
@@ -286,9 +299,9 @@ impl<'a> SectionParser<'a> {
                         self.parse_memo(id)?;
                     } else if name == "fieldEnd" && ctrl_depth == 1 && run_depth == 0 {
                         // Only a memo's end divides the run; a hyperlink's leaves it whole.
-                        if let Some(comment) = self.end_memo(&e) {
+                        if let Some(memo) = self.end_memo(&e) {
                             flush_text(&mut text, &text_style, paragraph);
-                            paragraph.content.push(InlineContent::Comment(comment));
+                            self.place_memo(memo, paragraph);
                         }
                     } else if name == "subList" && in_note {
                         buf.clear();
@@ -329,9 +342,9 @@ impl<'a> SectionParser<'a> {
                         // Empty text element - skip
                     } else if name == "fieldEnd" && ctrl_depth == 1 && run_depth == 0 {
                         // Only a memo's end divides the run; a hyperlink's leaves it whole.
-                        if let Some(comment) = self.end_memo(&e) {
+                        if let Some(memo) = self.end_memo(&e) {
                             flush_text(&mut text, &text_style, paragraph);
-                            paragraph.content.push(InlineContent::Comment(comment));
+                            self.place_memo(memo, paragraph);
                         }
                     } else if name == "secPr" {
                         self.note_section_properties(&e);
@@ -455,19 +468,23 @@ impl<'a> SectionParser<'a> {
         let author = author.trim();
         comment.author = (!author.is_empty()).then(|| author.to_string());
         if !comment.text.is_empty() {
-            self.open_comments.push((id, comment));
+            let begun = self.memos_begun;
+            self.memos_begun += 1;
+            self.open_memos.push(OpenMemo { id, begun, comment });
         }
         Ok(())
     }
 
-    /// The memo whose field ends here, if the field is a memo's.
-    fn end_memo(&mut self, end: &quick_xml::events::BytesStart) -> Option<Comment> {
+    /// Takes the memo whose field ends here, if the field is a memo's.
+    fn end_memo(&mut self, end: &quick_xml::events::BytesStart) -> Option<OpenMemo> {
         let id = get_attr_string(end, "beginIDRef")?;
-        let at = self
-            .open_comments
-            .iter()
-            .position(|(begun, _)| *begun == id)?;
-        Some(self.open_comments.remove(at).1)
+        let at = self.open_memos.iter().position(|memo| memo.id == id)?;
+        Some(self.open_memos.remove(at))
+    }
+
+    fn place_memo(&mut self, memo: OpenMemo, paragraph: &mut Paragraph) {
+        self.memo_order
+            .place(&mut paragraph.content, memo.begun, memo.comment);
     }
 
     /// Parses a <hp:ctrl> control element.
@@ -508,9 +525,11 @@ impl<'a> SectionParser<'a> {
                             buf.clear();
                             self.parse_memo(id)?;
                         }
-                        "fieldEnd" => paragraph
-                            .content
-                            .extend(self.end_memo(&e).map(InlineContent::Comment)),
+                        "fieldEnd" => {
+                            if let Some(memo) = self.end_memo(&e) {
+                                self.place_memo(memo, paragraph);
+                            }
+                        }
                         "header" | "footer" => {
                             if let Some(place) = running_place(&name) {
                                 buf.clear();
@@ -545,9 +564,9 @@ impl<'a> SectionParser<'a> {
                     let name = get_local_name(&e);
 
                     if name == "fieldEnd" {
-                        paragraph
-                            .content
-                            .extend(self.end_memo(&e).map(InlineContent::Comment));
+                        if let Some(memo) = self.end_memo(&e) {
+                            self.place_memo(memo, paragraph);
+                        }
                     } else if in_pic && name == "img" {
                         // Look for binaryItemIDRef attribute in <hc:img/> element
                         if let Some(id) = get_attr_string(&e, "binaryItemIDRef") {
@@ -1714,6 +1733,42 @@ mod tests {
              [^1-1]: Comment by 김 & 이: 확인 바람 둘째\n\
              [^1-2]: Comment by 김 & 이: 확인 안 끝남 둘째"
         );
+    }
+
+    /// A reply is a memo on the same text, inside the one it answers.
+    #[test]
+    fn a_memos_replies_come_after_it() {
+        let memo = |id: u32, said: &str| {
+            format!(
+                r#"<hp:ctrl><hp:fieldBegin id="{id}" type="MEMO"><hp:subList><hp:p><hp:run><hp:t>{said}</hp:t></hp:run></hp:p></hp:subList></hp:fieldBegin></hp:ctrl>"#
+            )
+        };
+        let end = |id: u32| format!(r#"<hp:ctrl><hp:fieldEnd beginIDRef="{id}"/></hp:ctrl>"#);
+        let xml = format!(
+            r#"<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p><hp:run>{}{}{}<hp:t>text</hp:t>{}{}{}{}{}</hp:run></hp:p></hs:sec>"#,
+            memo(1, "why?"),
+            memo(2, "because"),
+            memo(3, "I see"),
+            end(2),
+            end(3),
+            end(1),
+            memo(4, "next"),
+            end(4),
+        );
+        let styles = StyleRegistry::new();
+        let section = parse_section(&xml, 0, &styles).unwrap();
+        let Some(Block::Paragraph(paragraph)) = section.content.first() else {
+            panic!("a paragraph: {:?}", section.content);
+        };
+        let said: Vec<_> = paragraph
+            .content
+            .iter()
+            .filter_map(|item| match item {
+                InlineContent::Comment(comment) => Some(comment.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, ["why?", "because", "I see", "next"]);
     }
 
     #[test]

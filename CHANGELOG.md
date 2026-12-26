@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The memos of an HWP 5.0 document are comments.** What they say was written as paragraphs at the end of the body. A memo is
+  now after the text it is about, in whichever section that is, with its author, as in HWPX: `[^1-2]: Comment by ...: ...`,
+  and `--no-comments` leaves it out of the Markdown. One that no text is marked with is kept at the end of the document.
+- **A memo's replies come after it.** In an HWPX document they came before it, as their fields end first.
+
 ## [0.28.0] - 2026-12-26
 
 ### Added
