@@ -16,12 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The memos of an HWPX document.** A memo on the text was left out without a word. It is an `InlineContent::Comment` with
   its author, after the text it is about; Markdown and plain text write it as a footnote,
   `[^1-2]: Comment by ...: ...`. `RenderOptions::include_comments` (`IncludeComments` in C#), on by default, and
-  `--no-comments` on the command line leave them out of the Markdown.
+  `--no-comments` on the command line leave them out of the Markdown. A hidden comment, of HWP 5.0 and HWPX, is one too;
+  HWP 5.0 had its paragraphs in the body, and HWPX left it out.
 
 ### Changed
 
 - **The page headers and footers of an HWP 5.0 file are no longer in the body text.** They were read as paragraphs of the
-  body, in the middle of the paragraph that held them. An HWPX file's never were.
+  body, in the middle of the paragraph that held them. An HWPX file's never were. Nor is the text of an HWP 5.0 file's
+  master pages, which is drawn behind every page; it is left out, as an HWPX file's is.
 
 ### Fixed
 

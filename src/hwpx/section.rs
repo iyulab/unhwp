@@ -386,7 +386,7 @@ impl<'a> SectionParser<'a> {
                             flush_text(&mut text, &text_style, paragraph);
                             paragraph
                                 .content
-                                .push(InlineContent::Footnote(std::mem::take(&mut note_text)));
+                                .push(note_content(&name, std::mem::take(&mut note_text)));
                         }
                     } else if name == "pic" {
                         in_pic = false;
@@ -587,9 +587,7 @@ impl<'a> SectionParser<'a> {
                             if !footnote_text.is_empty() {
                                 paragraph
                                     .content
-                                    .push(InlineContent::Footnote(std::mem::take(
-                                        &mut footnote_text,
-                                    )));
+                                    .push(note_content(name, std::mem::take(&mut footnote_text)));
                             }
                             in_footnote = false;
                         }
@@ -916,13 +914,25 @@ fn is_floating_pic(e: &quick_xml::events::BytesStart) -> bool {
     )
 }
 
-/// Whether an element is a footnote or an endnote: `hp:footNote` / `hp:endNote` in OWPML, and
-/// the short names older writers use.
+/// Whether an element is a footnote, an endnote or a hidden comment: `hp:footNote`,
+/// `hp:endNote` and `hp:hiddenComment` in OWPML, and the short names older writers use.
 fn is_note(name: &str) -> bool {
     matches!(
         name,
-        "footNote" | "endNote" | "fn" | "footnote" | "en" | "endnote"
+        "footNote" | "endNote" | "fn" | "footnote" | "en" | "endnote" | HIDDEN_COMMENT
     )
+}
+
+/// A remark on the text that is not printed.
+const HIDDEN_COMMENT: &str = "hiddenComment";
+
+/// What the text of an element [`is_note`] accepts is, by the element's name.
+fn note_content(name: &str, text: String) -> InlineContent {
+    if name == HIDDEN_COMMENT {
+        InlineContent::Comment(Comment { text, author: None })
+    } else {
+        InlineContent::Footnote(text)
+    }
 }
 
 /// Whether a field is a memo (a comment on the text).
@@ -1704,6 +1714,28 @@ mod tests {
              [^1-1]: Comment by 김 & 이: 확인 바람 둘째\n\
              [^1-2]: Comment by 김 & 이: 확인 안 끝남 둘째"
         );
+    }
+
+    #[test]
+    fn a_hidden_comment_is_a_comment_where_it_was_left() {
+        let xml = "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:t>a</hp:t><hp:ctrl><hp:hiddenComment>\
+             <hp:subList><hp:p><hp:run><hp:t>check</hp:t></hp:run></hp:p><hp:p><hp:run>\
+             <hp:t>this</hp:t></hp:run></hp:p></hp:subList></hp:hiddenComment></hp:ctrl>\
+             <hp:t>b</hp:t></hp:run></hp:p></hs:sec>";
+        let section = parse_section(xml, 0, &StyleRegistry::new()).unwrap();
+        let [Block::Paragraph(paragraph)] = &section.content[..] else {
+            panic!("one paragraph: {:?}", section.content);
+        };
+        let comments: Vec<_> = paragraph
+            .content
+            .iter()
+            .filter_map(|item| match item {
+                InlineContent::Comment(comment) => Some(comment.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(comments, ["check this"]);
+        assert_eq!(paragraph.plain_text(), "ab");
     }
 
     #[test]

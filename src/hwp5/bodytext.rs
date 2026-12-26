@@ -3,9 +3,9 @@
 use super::record::{Record, RecordIterator, TagId};
 use crate::error::Result;
 use crate::model::{
-    Block, ImageRef, InlineContent, NumberingState, Paragraph, ParagraphStyle, RunningHeads,
-    RunningPlace, Section, StyleRegistry, Table, TableCell, TableRow, TextRun, TextStyle,
-    MAX_TABLE_NESTING,
+    Block, Comment, ImageRef, InlineContent, NumberingState, Paragraph, ParagraphStyle,
+    RunningHeads, RunningPlace, Section, StyleRegistry, Table, TableCell, TableRow, TextRun,
+    TextStyle, MAX_TABLE_NESTING,
 };
 use std::collections::{HashMap, VecDeque};
 use unparser_shared::grid::{MAX_COL_SPAN, MAX_ROW_SPAN};
@@ -221,6 +221,11 @@ enum Aside {
     Running(RunningPlace),
     /// A footnote or endnote (`fn  ` / `en  `).
     Note,
+    /// A hidden comment (`tcmt`): a remark on the text that is not printed.
+    HiddenComment,
+    /// The section definition (`secd`), whose paragraphs are its master pages': what is drawn
+    /// behind every page, and says nothing of its own.
+    MasterPage,
 }
 
 impl Aside {
@@ -230,19 +235,22 @@ impl Aside {
             b"daeh" => Some(Self::Running(RunningPlace::Header)),
             b"toof" => Some(Self::Running(RunningPlace::Footer)),
             b"  nf" | b"  ne" => Some(Self::Note),
+            b"tmct" => Some(Self::HiddenComment),
+            b"dces" => Some(Self::MasterPage),
             _ => None,
         }
     }
 }
 
-/// What a section says outside its body: its notes, and its running heads.
+/// What a section says outside its body: its notes and comments, and its running heads.
 ///
 /// A note's control header follows the text of the paragraph that references it, and a table
 /// in that paragraph may come between the two, so the notes are read before the walk.
 #[derive(Default)]
 struct Asides {
-    /// The notes of each paragraph that has any, keyed by its header's offset in the stream.
-    notes: HashMap<u64, VecDeque<String>>,
+    /// The notes and hidden comments of each paragraph that has any, keyed by its header's
+    /// offset in the stream.
+    notes: HashMap<u64, VecDeque<InlineContent>>,
     running: RunningHeads,
 }
 
@@ -260,14 +268,19 @@ impl Asides {
             idx += 1;
             if record.tag() == TagId::ParaHeader {
                 open.push((level, record.offset));
-            } else if record.tag() == TagId::CtrlHeader
-                && matches!(Aside::of(record.data()), Some(Aside::Note))
-            {
+            } else if record.tag() == TagId::CtrlHeader {
+                let as_content = match Aside::of(record.data()) {
+                    Some(Aside::Note) => InlineContent::Footnote,
+                    Some(Aside::HiddenComment) => {
+                        |text| InlineContent::Comment(Comment { text, author: None })
+                    }
+                    _ => continue,
+                };
                 // A note inside a note is part of its text, and is not read again.
                 let end = find_control_end(records, idx - 1);
                 if let Some(&(_, paragraph)) = open.last() {
-                    let text = note_text(&records[idx..end]);
-                    asides.notes.entry(paragraph).or_default().push_back(text);
+                    let note = as_content(note_text(&records[idx..end]));
+                    asides.notes.entry(paragraph).or_default().push_back(note);
                 }
                 idx = end;
             }
@@ -275,7 +288,7 @@ impl Asides {
         asides
     }
 
-    fn notes_of(&mut self, paragraph: &Record) -> VecDeque<String> {
+    fn notes_of(&mut self, paragraph: &Record) -> VecDeque<InlineContent> {
         self.notes.remove(&paragraph.offset).unwrap_or_default()
     }
 
@@ -292,8 +305,9 @@ impl Asides {
         if depth >= MAX_TABLE_NESTING {
             return Ok(());
         }
-        // A note's paragraphs were read ahead as text; they are read here for what they
-        // report -- damage, and the pictures that later ones are numbered after.
+        // A note's paragraphs were read ahead as text, and a master page's are left out; they
+        // are read here for what they report -- damage, and the pictures that later ones are
+        // numbered after.
         let mut numbering = NumberingState::new();
         let content = parse_cell_content(
             block,
@@ -756,7 +770,7 @@ struct ParagraphContext {
     /// placeholder — an equation is never silently dropped.
     pending_equations: VecDeque<usize>,
     /// The texts of the paragraph's notes not placed yet, in the order it references them.
-    notes: VecDeque<String>,
+    notes: VecDeque<InlineContent>,
     /// The number or bullet the paragraph is shown with, written in front of its text when
     /// the paragraph is finished.
     label: Option<String>,
@@ -831,11 +845,18 @@ impl ParagraphContext {
 
     /// Places the paragraph's next note here, where its text references it.
     fn push_note(&mut self) {
-        let Some(text) = self.notes.pop_front().filter(|text| !text.is_empty()) else {
+        let Some(note) = self.notes.pop_front() else {
             return;
         };
+        let (InlineContent::Footnote(text) | InlineContent::Comment(Comment { text, .. })) = &note
+        else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
         self.flush_text();
-        self.content.push(InlineContent::Footnote(text));
+        self.content.push(note);
         self.content_wchar_positions.push(Vec::new());
     }
 
@@ -1137,7 +1158,8 @@ fn parse_para_text(
                 }
             }
 
-            control_char::FOOTNOTE => {
+            // Their records come in the order of these.
+            control_char::FOOTNOTE | control_char::HIDDEN_COMMENT => {
                 context.push_note();
                 if i + 14 <= data.len() {
                     i += 14;
@@ -1149,7 +1171,6 @@ fn parse_para_text(
             | control_char::SECTION_DEF // 0x02
             | control_char::FIELD_START // 0x03
             | control_char::EXT_RESERVED_0E // 0x0E
-            | control_char::HIDDEN_COMMENT // 0x0F
             | control_char::EXT_RESERVED_10 // 0x10
             | control_char::AUTO_NUMBERING // 0x12
             | control_char::PAGE_CTRL // 0x15
@@ -1919,6 +1940,7 @@ mod tests {
             .map(|item| match item {
                 InlineContent::Text(run) => run.text.clone(),
                 InlineContent::Footnote(text) => format!("[{text}]"),
+                InlineContent::Comment(comment) => format!("[comment: {}]", comment.text),
                 other => panic!("unexpected {other:?}"),
             })
             .collect()
@@ -1969,6 +1991,60 @@ mod tests {
             paragraphs,
             [vec!["a", "[one two]", "bc", "[last]"], vec!["next"]]
         );
+    }
+
+    #[test]
+    fn a_hidden_comment_is_a_comment_where_it_was_left() {
+        let mut stream = para_header_of(0, 0);
+        stream.extend(text_record(
+            1,
+            &[
+                utf16_bytes("a"),
+                control(0x0F, b"tmct"),
+                utf16_bytes("b"),
+                control(0x11, b"  nf"),
+            ],
+        ));
+        stream.extend(control_records(
+            1,
+            b"tmct",
+            &[
+                numbered_paragraph(2, 0, "check"),
+                numbered_paragraph(2, 0, "this"),
+            ],
+        ));
+        stream.extend(control_records(
+            1,
+            b"  nf",
+            &[numbered_paragraph(2, 0, "note")],
+        ));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        let [Block::Paragraph(paragraph)] = &section.content[..] else {
+            panic!("one paragraph: {:?}", section.content);
+        };
+        assert_eq!(
+            items(paragraph),
+            ["a", "[comment: check this]", "b", "[note]"]
+        );
+    }
+
+    /// What a section's master pages draw behind every page is not the body's text, and is
+    /// not counted with it.
+    #[test]
+    fn a_master_pages_text_is_not_body_text() {
+        let mut stream = para_header_of(0, 1);
+        stream.extend(text_record(
+            1,
+            &[control(0x02, b"dces"), utf16_bytes("body")],
+        ));
+        stream.extend(control_records(
+            1,
+            b"dces",
+            &[numbered_paragraph(2, 1, "behind")],
+        ));
+        stream.extend(numbered_paragraph(0, 1, "next"));
+        let section = parse_section(&stream, 0, &numbered_styles(), &mut 0).unwrap();
+        assert_eq!(texts(&section), ["1. body", "2. next"]);
     }
 
     #[test]
