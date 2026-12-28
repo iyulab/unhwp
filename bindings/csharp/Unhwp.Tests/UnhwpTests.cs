@@ -464,5 +464,6 @@ public class TableTextTests
     {
         using var doc = UnhwpDocument.ParseFile(IntegrationTests.GetTestFile());
         Assert.Empty(doc.GetTables());
+        Assert.Empty(doc.GetOmissions());
     }
 }

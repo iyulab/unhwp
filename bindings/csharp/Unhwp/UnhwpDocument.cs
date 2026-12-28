@@ -338,6 +338,32 @@ public class UnhwpDocument : IDisposable
     }
 
     /// <summary>
+    /// What the output leaves out: sections that could not be read, and the protected body of a
+    /// distribution document.
+    /// </summary>
+    /// <returns>
+    /// One entry to each reason and unit; none when nothing is known to be missing. The output is
+    /// incomplete when an entry's <see cref="Omission.Lost"/> is set.
+    /// </returns>
+    public Omission[] GetOmissions()
+    {
+        ThrowIfDisposed();
+        var ptr = NativeMethods.unhwp_omissions(_handle);
+        if (ptr == IntPtr.Zero)
+            throw NativeFailure("Failed to get omissions");
+
+        try
+        {
+            return JsonSerializer.Deserialize(PtrToStringUtf8(ptr), UnhwpJsonContext.Default.OmissionArray)
+                ?? throw new UnhwpException("Failed to deserialize omissions");
+        }
+        finally
+        {
+            NativeMethods.unhwp_free_string(ptr);
+        }
+    }
+
+    /// <summary>
     /// Get list of resource IDs in the document.
     /// </summary>
     /// <returns>Array of resource ID strings</returns>

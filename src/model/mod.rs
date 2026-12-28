@@ -5,6 +5,7 @@
 
 mod document;
 mod numbering;
+mod omission;
 mod paragraph;
 mod running;
 mod style;
@@ -12,6 +13,7 @@ mod table;
 
 pub use document::*;
 pub use numbering::*;
+pub use omission::*;
 pub use paragraph::*;
 pub(crate) use running::*;
 pub use style::*;

@@ -126,6 +126,7 @@ What `parse()` and `parse_bytes()` return; use it as a context manager or call `
 
 - `markdown`, `text`, `plain_text`, `json` - The document rendered
 - `section_count`, `image_count`, `title`, `author` - About the document
+- `omissions` - What the output leaves out, as a list of `{"reason", "unit", "count", "lost", "option"}`: the shape `unpdf` and `undoc` use too. Empty when nothing is known to be missing.
 - `is_distribution` - Whether the file is an HWP 5.0 distribution document (배포용 문서). Its body is
   encrypted and unhwp does not decrypt it: `markdown` and `text` hold the notice the file carries
   in its place.

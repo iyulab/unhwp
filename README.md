@@ -450,6 +450,13 @@ and the text and Markdown are that notice. Tell the notice from content by the d
 `document.metadata.is_distribution` in Rust, `unhwp_is_distribution` in C, `is_distribution` in
 Python, `IsDistribution` in .NET and `isDistribution()` in JavaScript.
 
+### What Is Left Out
+
+`Document::omissions()` (`unhwp_omissions` in C, `omissions` in Python and JavaScript, `GetOmissions()` in .NET) lists
+what the output leaves out as `{reason, unit, count, lost, option}`, the shape `unpdf` and `undoc` use too. Here `reason`
+is `protected` for the body of a distribution document and `damaged` for the sections lenient parsing skipped; both count
+`sections` and set `lost`: the output is incomplete. An empty list means that nothing is known to be missing.
+
 ### RenderOptions
 
 ```rust

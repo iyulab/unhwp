@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **What the output leaves out, in one list**: `Document::omissions()`, `unhwp_omissions` in C, `omissions` in Python, `GetOmissions()` in C#
+  and `omissions()` in JavaScript. An entry says why (`damaged`, `protected`: the encrypted body of a distribution document), how much, whether it was `lost` -- the document
+  shows it and it could not be read -- and which option decides it. `unpdf`, `undoc` and `unhwp` report it in one shape.
+
 ### Fixed
 
 - **The memos of an HWP 5.0 document are comments.** What they say was written as paragraphs at the end of the body. A memo is

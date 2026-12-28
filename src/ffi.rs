@@ -559,6 +559,27 @@ unparser_shared::export_optional_string_getter!(
 );
 
 unparser_shared::export_string_getter!(
+    /// What the output leaves out, as a JSON array of
+    /// {"reason","unit","count","lost","option"}: sections that could not be read, and the
+    /// protected body of a distribution document. "lost" is true where the document shows it
+    /// and it could not be read; "option" names the option that decides it, or is null. An
+    /// array without entries means that nothing is known to be missing. Treat a "reason" or
+    /// "unit" you do not know as a generic "left out".
+    ///
+    /// # Safety
+    ///
+    /// - `doc` must be a valid document handle.
+    /// - Returns null on error. Use `unhwp_last_error` to get the error message.
+    /// - The returned string must be freed with `unhwp_free_string`.
+    LAST_ERROR,
+    unhwp_omissions(doc: UnhwpDocument),
+    {
+        let document = &(*doc).inner;
+        serde_json::to_string(&document.omissions()).map_err(json_err)
+    }
+);
+
+unparser_shared::export_string_getter!(
     /// Get all resource IDs as a JSON array.
     ///
     /// # Safety
@@ -1171,6 +1192,11 @@ mod tests {
         document.metadata.is_distribution = true;
         let distribution = Box::into_raw(Box::new(UnhwpDocument { inner: document }));
         assert_eq!(unsafe { unhwp_is_distribution(distribution) }, 1);
+        let omissions = unsafe { unhwp_omissions(distribution) };
+        let text = unsafe { CStr::from_ptr(omissions) }.to_str().unwrap();
+        assert!(text.contains(r#""reason":"protected""#), "{text}");
+        assert!(text.contains(r#""lost":true"#), "{text}");
+        unsafe { unhwp_free_string(omissions) };
         unsafe { unhwp_free_document(distribution) };
 
         assert_eq!(unsafe { unhwp_is_distribution(ptr::null()) }, -1);

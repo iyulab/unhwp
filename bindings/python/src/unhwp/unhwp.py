@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
-from typing import Dict, List, Optional, Union, Iterator
+from typing import Any, Dict, List, Optional, Union, Iterator
 
 from . import _native as native
 
@@ -389,6 +389,27 @@ class ParseResult:
         if flag < 0:
             raise _native_failure(UnhwpError, "Failed to get distribution flag")
         return flag == 1
+
+    @property
+    def omissions(self) -> List[Dict[str, Any]]:
+        """What the output leaves out.
+
+        One ``{"reason", "unit", "count", "lost", "option"}`` to each reason and
+        unit: sections that could not be read, and the protected body of a
+        distribution document. ``lost`` is ``True`` where the document shows it and
+        it could not be read, so that the output is incomplete; ``option`` names the
+        option that decides it, or is ``None``. An empty list means that nothing is
+        known to be missing. Treat a ``reason`` or ``unit`` you do not know as a
+        generic "left out".
+        """
+        self._ensure_open()
+        ptr = native.lib.unhwp_omissions(self._handle)
+        if not ptr:
+            raise _native_failure(UnhwpError, "Failed to get omissions")
+        try:
+            return json.loads(_ptr_to_string(ptr))
+        finally:
+            native.lib.unhwp_free_string(ptr)
 
     @property
     def image_count(self) -> int:

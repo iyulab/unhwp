@@ -45,6 +45,15 @@ impl HwpDocument {
         self.inner.metadata.is_distribution
     }
 
+    /// What the output leaves out, as a JSON array of
+    /// `{"reason","unit","count","lost","option"}`: sections that could not be read, and the
+    /// protected body of a distribution document. `lost` is true where the document shows it
+    /// and it could not be read.
+    pub fn omissions(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.inner.omissions())
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     #[wasm_bindgen(js_name = paragraphCount)]
     pub fn paragraph_count(&self) -> u32 {
         self.inner.paragraph_count() as u32

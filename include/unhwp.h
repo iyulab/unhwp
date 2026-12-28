@@ -249,6 +249,20 @@ char* unhwp_get_author(const UnhwpDocument* doc);
 char* unhwp_tables(const UnhwpDocument* doc, int tsv);
 
 /**
+ * What the output leaves out, as a JSON array of
+ * {"reason","unit","count","lost","option"}: sections that could not be read,
+ * and the protected body of a distribution document. "lost" is true where the
+ * document shows it and it could not be read; "option" names the option that
+ * decides it, or is null. An array without entries means that nothing is known
+ * to be missing. Treat a "reason" or "unit" you do not know as a generic "left
+ * out".
+ *
+ * @param doc Document handle
+ * @return JSON string or NULL on error. Must be freed with unhwp_free_string().
+ */
+char* unhwp_omissions(const UnhwpDocument* doc);
+
+/**
  * Get the ids of all embedded resources as a JSON array.
  *
  * @param doc Document handle

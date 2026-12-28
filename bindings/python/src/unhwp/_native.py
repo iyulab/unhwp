@@ -178,6 +178,9 @@ _lib.unhwp_tables.restype = ctypes.c_void_p
 _lib.unhwp_free_string.argtypes = [ctypes.c_void_p]
 _lib.unhwp_free_string.restype = None
 
+_lib.unhwp_omissions.argtypes = [ctypes.c_void_p]
+_lib.unhwp_omissions.restype = ctypes.c_void_p
+
 _lib.unhwp_get_resource_ids.argtypes = [ctypes.c_void_p]
 _lib.unhwp_get_resource_ids.restype = ctypes.c_void_p
 
