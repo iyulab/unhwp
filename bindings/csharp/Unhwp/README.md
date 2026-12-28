@@ -127,8 +127,8 @@ Implements `IDisposable`; dispose it to release the native document.
 
 #### Static Members
 
-- `ParseFile(string path)` - Parse a document from a file path
-- `ParseBytes(byte[] data)` - Parse a document from bytes
+- `ParseFile(string path, ParseOptions? options = null)` - Parse a document from a file path
+- `ParseBytes(byte[] data, ParseOptions? options = null)` - Parse a document from bytes. A section that cannot be read fails the document; with `new ParseOptions { ErrorMode = ErrorMode.Lenient }` it is left out and `GetOmissions()` says so.
 - `Version` - Library version
 
 #### Instance Methods

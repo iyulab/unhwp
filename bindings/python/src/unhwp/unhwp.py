@@ -275,6 +275,42 @@ class RenderOptions:
         })
 
 
+@dataclass
+class ParseOptions:
+    """Options for parsing documents; the defaults are the library's own.
+
+    An unknown ``error_mode`` raises :class:`ParseError` with kind
+    :attr:`ErrorKind.INVALID_ARGUMENT`.
+
+    Attributes:
+        error_mode: ``"strict"`` fails the document when a section cannot be
+            read; ``"lenient"`` leaves the section out, and
+            :attr:`ParseResult.omissions` says so. An HWP 3.0 document has one
+            body, and is always read strictly.
+        extract_text: ``False`` is structure only: every section is there, with
+            none of its content.
+        extract_resources: Read the images and other binary resources.
+        parallel: Read the sections in parallel.
+    """
+    error_mode: str = "strict"
+    extract_text: bool = True
+    extract_resources: bool = True
+    parallel: bool = True
+
+    def _to_json(self) -> str:
+        """The options as the native parsing functions read them -- every field."""
+        return json.dumps({
+            "error_mode": self.error_mode,
+            "extract_text": self.extract_text,
+            "extract_resources": self.extract_resources,
+            "parallel": self.parallel,
+        })
+
+
+def _parse_options_json(options: Optional[ParseOptions]) -> Optional[bytes]:
+    return options._to_json().encode("utf-8") if options else None
+
+
 class ParseResult:
     """
     Result of parsing an HWP/HWPX document.
@@ -587,6 +623,7 @@ def parse(
     path: Union[str, Path],
     *,
     render_options: Optional[RenderOptions] = None,
+    parse_options: Optional[ParseOptions] = None,
 ) -> ParseResult:
     """
     Parse an HWP/HWPX document file.
@@ -594,6 +631,9 @@ def parse(
     Args:
         path: Path to the document file.
         render_options: Optional rendering options.
+        parse_options: Optional parsing options, such as
+            ``ParseOptions(error_mode="lenient")`` to read what a damaged
+            document still has.
 
     Returns:
         ParseResult containing the extracted content.
@@ -605,7 +645,9 @@ def parse(
     """
     path_bytes = str(path).encode("utf-8")
 
-    handle = native.lib.unhwp_parse_file(path_bytes)
+    handle = native.lib.unhwp_parse_file_with_options(
+        path_bytes, _parse_options_json(parse_options)
+    )
     if not handle:
         raise _native_failure(ParseError, f"Failed to parse {path}")
 
@@ -616,6 +658,7 @@ def parse_bytes(
     data: bytes,
     *,
     render_options: Optional[RenderOptions] = None,
+    parse_options: Optional[ParseOptions] = None,
 ) -> ParseResult:
     """
     Parse an HWP/HWPX document from bytes.
@@ -623,6 +666,9 @@ def parse_bytes(
     Args:
         data: Document content as bytes.
         render_options: Optional rendering options.
+        parse_options: Optional parsing options, such as
+            ``ParseOptions(error_mode="lenient")`` to read what a damaged
+            document still has.
 
     Returns:
         ParseResult containing the extracted content.
@@ -634,7 +680,9 @@ def parse_bytes(
     """
     data_ptr = (ctypes.c_uint8 * len(data)).from_buffer_copy(data)
 
-    handle = native.lib.unhwp_parse_bytes(data_ptr, len(data))
+    handle = native.lib.unhwp_parse_bytes_with_options(
+        data_ptr, len(data), _parse_options_json(parse_options)
+    )
     if not handle:
         raise _native_failure(ParseError, "Failed to parse bytes")
 

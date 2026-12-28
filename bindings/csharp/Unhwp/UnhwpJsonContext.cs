@@ -11,6 +11,7 @@ namespace Unhwp;
 [JsonSerializable(typeof(Omission[]))]
 [JsonSerializable(typeof(TableText[]))]
 [JsonSerializable(typeof(RenderOptionsJson))]
+[JsonSerializable(typeof(ParseOptionsJson))]
 internal sealed partial class UnhwpJsonContext : JsonSerializerContext
 {
 }

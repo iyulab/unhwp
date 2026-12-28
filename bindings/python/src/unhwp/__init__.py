@@ -29,6 +29,7 @@ from .unhwp import (
     # Classes
     ParseResult,
     Image,
+    ParseOptions,
     RenderOptions,
     CleanupOptions,
 
@@ -65,6 +66,7 @@ __all__ = [
     # Classes
     "ParseResult",
     "Image",
+    "ParseOptions",
     "RenderOptions",
     "CleanupOptions",
     # Errors

@@ -440,6 +440,27 @@ class TestIntegration:
             assert result.is_distribution is False
             assert result.omissions == []
 
+    def test_lenient_parsing_reads_around_a_damaged_section(self, tmp_path):
+        """Strict fails the document; lenient reads the rest and says what is gone."""
+        data = _hwpx("<not xml")
+        path = tmp_path / "damaged.hwpx"
+        path.write_bytes(data)
+        with pytest.raises(unhwp.ParseError):
+            unhwp.parse_bytes(data)
+        lenient = unhwp.ParseOptions(error_mode="lenient")
+        for result in (
+            unhwp.parse_bytes(data, parse_options=lenient),
+            unhwp.parse(path, parse_options=lenient),
+        ):
+            with result:
+                assert "Section one content" in result.text
+                assert [o["reason"] for o in result.omissions] == ["damaged"]
+
+    def test_an_unknown_error_mode_is_refused(self, test_file):
+        with pytest.raises(unhwp.ParseError) as raised:
+            unhwp.parse(test_file, parse_options=unhwp.ParseOptions(error_mode="loose"))
+        assert raised.value.kind == unhwp.ErrorKind.INVALID_ARGUMENT
+
     def test_parse_with_options(self, test_file):
         """Render options apply to a document parsed from a path."""
         opts = unhwp.RenderOptions(section_markers="comment")

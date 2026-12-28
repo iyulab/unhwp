@@ -10,6 +10,8 @@
 
 A high-performance Rust library for extracting HWP/HWPX Korean word processor documents into structured Markdown with assets.
 
+Background article: [Text out of PDF, office and HWP documents, with the structure kept](https://research.iyulab.com/en/technology/document-parsers/) ([한국어](https://research.iyulab.com/technology/document-parsers/)).
+
 ## Features
 
 - **Multi-format support**: HWP 5.0 (OLE) and HWPX (XML/ZIP)
@@ -435,8 +437,10 @@ empty under `Strict`. The streaming API reports the same thing as it goes, as
 indices. Check one of them before treating a lenient result as complete: `sections.len()`
 alone reports the same number whether a document had three sections or had five and lost two.
 
-Note that the error mode reaches Rust callers only. The C ABI, and the Python and .NET
-bindings built on it, currently parse in strict mode with no way to request otherwise.
+Every binding takes the same choice: `unhwp_parse_file_with_options(path, "{\"error_mode\": \"lenient\"}")`
+in C, `unhwp.parse(path, parse_options=unhwp.ParseOptions(error_mode="lenient"))` in Python,
+`UnhwpDocument.ParseFile(path, new ParseOptions { ErrorMode = ErrorMode.Lenient })` in C#, and
+`omissions` says what was left out.
 
 Its sibling parsers answer this differently, because the formats do: `unpdf` defaults to
 lenient, and `undoc` has no error mode at all. Code that drives all three should not assume a

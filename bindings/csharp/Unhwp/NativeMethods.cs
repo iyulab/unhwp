@@ -85,6 +85,23 @@ internal static class NativeMethods
     public static extern IntPtr unhwp_parse_bytes(IntPtr data, UIntPtr len);
 
     /// <summary>
+    /// Parse a document from a file path, with parsing options as JSON (null for the defaults).
+    /// </summary>
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr unhwp_parse_file_with_options(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? optionsJson);
+
+    /// <summary>
+    /// Parse a document from a byte buffer, with parsing options as JSON (null for the defaults).
+    /// </summary>
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr unhwp_parse_bytes_with_options(
+        IntPtr data,
+        UIntPtr len,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? optionsJson);
+
+    /// <summary>
     /// Free a document handle.
     /// </summary>
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

@@ -95,9 +95,9 @@ Extract plain text content.
 text = unhwp.extract_text("document.hwp")
 ```
 
-#### `parse(path, render_options=None) -> ParseResult`
+#### `parse(path, render_options=None, parse_options=None) -> ParseResult`
 Parse a document with full access to content and images. `result.markdown` is rendered
-with `render_options`; `parse_bytes(data, render_options=None)` does the same for a
+with `render_options`; `parse_bytes(data, ...)` does the same for a
 document in memory.
 
 ```python
@@ -106,6 +106,15 @@ with unhwp.parse("document.hwp") as result:
     print(result.text)
     for img in result.images:
         print(img.name, len(img.data))
+```
+
+A section that cannot be read fails the document. To read what is left of a damaged one:
+
+```python
+lenient = unhwp.ParseOptions(error_mode="lenient")
+with unhwp.parse("document.hwp", parse_options=lenient) as result:
+    print(result.markdown)
+    print(result.omissions)  # what was left out, and why
 ```
 
 #### `detect_format(path) -> int`

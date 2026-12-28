@@ -137,6 +137,16 @@ _lib.unhwp_parse_file.restype = ctypes.c_void_p
 _lib.unhwp_parse_bytes.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t]
 _lib.unhwp_parse_bytes.restype = ctypes.c_void_p
 
+_lib.unhwp_parse_file_with_options.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+_lib.unhwp_parse_file_with_options.restype = ctypes.c_void_p
+
+_lib.unhwp_parse_bytes_with_options.argtypes = [
+    ctypes.POINTER(ctypes.c_uint8),
+    ctypes.c_size_t,
+    ctypes.c_char_p,
+]
+_lib.unhwp_parse_bytes_with_options.restype = ctypes.c_void_p
+
 _lib.unhwp_free_document.argtypes = [ctypes.c_void_p]
 _lib.unhwp_free_document.restype = None
 

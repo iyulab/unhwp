@@ -460,6 +460,20 @@ public class TableTextTests
     }
 
     [Fact]
+    public void Parse_Lenient_ReadsAroundADamagedSection()
+    {
+        var damaged = Hwpx.Build("<not xml");
+        Assert.Throws<UnhwpException>(() => UnhwpDocument.ParseBytes(damaged));
+
+        var lenient = new ParseOptions { ErrorMode = ErrorMode.Lenient };
+        using var doc = UnhwpDocument.ParseBytes(damaged, lenient);
+        Assert.Equal("damaged", Assert.Single(doc.GetOmissions()).Reason);
+
+        using var whole = UnhwpDocument.ParseFile(IntegrationTests.GetTestFile(), lenient);
+        Assert.Empty(whole.GetOmissions());
+    }
+
+    [Fact]
     public void GetTables_NoTables_IsEmpty()
     {
         using var doc = UnhwpDocument.ParseFile(IntegrationTests.GetTestFile());

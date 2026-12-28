@@ -53,6 +53,7 @@ use unparser_shared::ffi::{self, invalid_argument, FfiError, LastErrorSlot};
 use crate::cleanup::CleanupOptions;
 use crate::error::ErrorKind;
 use crate::model::Document;
+use crate::parse_options::{ErrorMode, ParseOptions};
 use crate::render::{RenderOptions, SectionMarkerStyle, TableFallback};
 
 // Thread-local storage for the last error message and its classification. Declared
@@ -271,6 +272,55 @@ unsafe fn render_options_from_json(ptr: *const c_char) -> Result<RenderOptions, 
     RenderOptions::try_from(ffi).map_err(|e| invalid_argument(format!("invalid options_json: {e}")))
 }
 
+/// Parsing options accepted by the `_with_options` parsing functions, as JSON. Same contract
+/// as [`FfiRenderOptions`]: every field is optional, an absent one keeps
+/// `ParseOptions::default()`'s value and an unknown one is an error.
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct FfiParseOptions {
+    error_mode: Option<FfiErrorMode>,
+    extract_text: Option<bool>,
+    extract_resources: Option<bool>,
+    parallel: Option<bool>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum FfiErrorMode {
+    Strict,
+    Lenient,
+}
+
+impl From<FfiParseOptions> for ParseOptions {
+    fn from(ffi: FfiParseOptions) -> Self {
+        let defaults = ParseOptions::default();
+        ParseOptions {
+            error_mode: match ffi.error_mode {
+                Some(FfiErrorMode::Strict) => ErrorMode::Strict,
+                Some(FfiErrorMode::Lenient) => ErrorMode::Lenient,
+                None => defaults.error_mode,
+            },
+            extract_text: ffi.extract_text.unwrap_or(defaults.extract_text),
+            extract_resources: ffi.extract_resources.unwrap_or(defaults.extract_resources),
+            parallel: ffi.parallel.unwrap_or(defaults.parallel),
+        }
+    }
+}
+
+/// Resolve the `options_json` argument of the parsing functions; null means the defaults.
+///
+/// # Safety
+/// `ptr` must be null or a valid null-terminated UTF-8 string.
+unsafe fn parse_options_from_json(ptr: *const c_char) -> Result<ParseOptions, FfiError> {
+    if ptr.is_null() {
+        return Ok(ParseOptions::default());
+    }
+    let json = unparser_shared::with_c_str!(ptr)?;
+    serde_json::from_str::<FfiParseOptions>(json)
+        .map(ParseOptions::from)
+        .map_err(|e| invalid_argument(format!("invalid options_json: {e}")))
+}
+
 /// JSON format options.
 pub const UNHWP_JSON_PRETTY: c_int = 0;
 pub const UNHWP_JSON_COMPACT: c_int = 1;
@@ -285,6 +335,23 @@ pub extern "C" fn unhwp_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char
 }
 
+/// The handle of a parsed document, or null with the reason in the last-error slot.
+fn document_handle(
+    parse: impl FnOnce() -> Result<Document, FfiError> + std::panic::UnwindSafe,
+) -> *mut UnhwpDocument {
+    LAST_ERROR.with(|slot| slot.clear());
+    let result = ffi::catch(|| {
+        parse().map(|document| Box::into_raw(Box::new(UnhwpDocument { inner: document })))
+    });
+    match result {
+        Ok(handle) => handle,
+        Err(error) => {
+            LAST_ERROR.with(|slot| slot.set_error(&error));
+            ptr::null_mut()
+        }
+    }
+}
+
 /// Parse a document from a file path.
 ///
 /// # Safety
@@ -294,23 +361,33 @@ pub extern "C" fn unhwp_version() -> *const c_char {
 /// - The returned handle must be freed with `unhwp_free_document`.
 #[no_mangle]
 pub unsafe extern "C" fn unhwp_parse_file(path: *const c_char) -> *mut UnhwpDocument {
-    LAST_ERROR.with(|slot| slot.clear());
+    unhwp_parse_file_with_options(path, ptr::null())
+}
 
-    let result: Result<*mut UnhwpDocument, FfiError> = ffi::catch(|| {
-        let path_str = unparser_shared::with_c_str!(path)?;
-
-        crate::parse_file(path_str)
-            .map(|doc| Box::into_raw(Box::new(UnhwpDocument { inner: doc })))
-            .map_err(ffi_err)
-    });
-
-    match result {
-        Ok(doc) => doc,
-        Err(error) => {
-            LAST_ERROR.with(|slot| slot.set_error(&error));
-            ptr::null_mut()
-        }
-    }
+/// Parse a document from a file path, with parsing options.
+///
+/// `options_json` is null (the defaults) or a JSON object, every field optional:
+/// `{ "error_mode": "strict" | "lenient", "extract_text": bool, "extract_resources": bool,
+/// "parallel": bool }`. With `"lenient"` a section that cannot be read is left out and
+/// `unhwp_omissions` says so, where `"strict"`, the default, fails the document.
+///
+/// # Safety
+///
+/// - `path` must be a valid null-terminated UTF-8 string.
+/// - `options_json` must be null or a valid null-terminated UTF-8 string.
+/// - Returns null on error, malformed `options_json` included. Use `unhwp_last_error` to get
+///   the error message.
+/// - The returned handle must be freed with `unhwp_free_document`.
+#[no_mangle]
+pub unsafe extern "C" fn unhwp_parse_file_with_options(
+    path: *const c_char,
+    options_json: *const c_char,
+) -> *mut UnhwpDocument {
+    document_handle(|| {
+        let path = unparser_shared::with_c_str!(path)?;
+        let options = parse_options_from_json(options_json)?;
+        crate::parse_file_with_options(path, &options).map_err(ffi_err)
+    })
 }
 
 /// Parse a document from a byte buffer.
@@ -322,28 +399,33 @@ pub unsafe extern "C" fn unhwp_parse_file(path: *const c_char) -> *mut UnhwpDocu
 /// - The returned handle must be freed with `unhwp_free_document`.
 #[no_mangle]
 pub unsafe extern "C" fn unhwp_parse_bytes(data: *const u8, len: usize) -> *mut UnhwpDocument {
-    LAST_ERROR.with(|slot| slot.clear());
+    unhwp_parse_bytes_with_options(data, len, ptr::null())
+}
 
-    if data.is_null() {
-        LAST_ERROR.with(|slot| slot.set_error(&invalid_argument("data is null")));
-        return ptr::null_mut();
-    }
-
-    let result: Result<*mut UnhwpDocument, FfiError> = ffi::catch(|| {
-        let bytes = std::slice::from_raw_parts(data, len);
-
-        crate::parse_bytes(bytes)
-            .map(|doc| Box::into_raw(Box::new(UnhwpDocument { inner: doc })))
-            .map_err(ffi_err)
-    });
-
-    match result {
-        Ok(doc) => doc,
-        Err(error) => {
-            LAST_ERROR.with(|slot| slot.set_error(&error));
-            ptr::null_mut()
+/// Parse a document from a byte buffer, with parsing options: `options_json` as for
+/// `unhwp_parse_file_with_options`.
+///
+/// # Safety
+///
+/// - `data` must be a valid pointer to a byte buffer of at least `len` bytes.
+/// - `options_json` must be null or a valid null-terminated UTF-8 string.
+/// - Returns null on error, malformed `options_json` included. Use `unhwp_last_error` to get
+///   the error message.
+/// - The returned handle must be freed with `unhwp_free_document`.
+#[no_mangle]
+pub unsafe extern "C" fn unhwp_parse_bytes_with_options(
+    data: *const u8,
+    len: usize,
+    options_json: *const c_char,
+) -> *mut UnhwpDocument {
+    document_handle(|| {
+        if data.is_null() {
+            return Err(invalid_argument("data is null"));
         }
-    }
+        let options = parse_options_from_json(options_json)?;
+        let bytes = std::slice::from_raw_parts(data, len);
+        crate::parse_bytes_with_options(bytes, &options).map_err(ffi_err)
+    })
 }
 
 unparser_shared::export_string_getter!(
@@ -1200,6 +1282,51 @@ mod tests {
         unsafe { unhwp_free_document(distribution) };
 
         assert_eq!(unsafe { unhwp_is_distribution(ptr::null()) }, -1);
+    }
+
+    /// The fixture's second section made unreadable: strict fails, lenient reads the rest and
+    /// the omissions say what is gone.
+    #[test]
+    fn test_lenient_parsing_reads_around_a_damaged_section() {
+        let mut data = include_bytes!("../tests/fixtures/two_sections.hwpx").to_vec();
+        let name = b"Contents/section1.xml";
+        let at = data.windows(name.len()).position(|w| w == name).unwrap() + name.len();
+        data[at..at + 24].fill(0xFF);
+        let parse = |options: Option<&str>| {
+            let options = options.map(|o| CString::new(o).unwrap());
+            let json = options.as_ref().map_or(ptr::null(), |o| o.as_ptr());
+            unsafe { unhwp_parse_bytes_with_options(data.as_ptr(), data.len(), json) }
+        };
+
+        assert!(parse(None).is_null());
+        assert!(parse(Some(r#"{"error_mode":"strict"}"#)).is_null());
+
+        let doc = parse(Some(r#"{"error_mode":"lenient"}"#));
+        assert!(!doc.is_null());
+        assert_eq!(unsafe { unhwp_section_count(doc) }, 1);
+        let omissions = take_string(unsafe { unhwp_omissions(doc) });
+        assert!(omissions.contains(r#""reason":"damaged""#), "{omissions}");
+        unsafe { unhwp_free_document(doc) };
+    }
+
+    #[test]
+    fn test_parse_options_it_does_not_know_are_refused() {
+        let path = CString::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/two_sections.hwpx"
+        ))
+        .unwrap();
+        for json in [r#"{"mode":"lenient"}"#, r#"{"error_mode":"loose"}"#, "{"] {
+            let json = CString::new(json).unwrap();
+            let doc = unsafe { unhwp_parse_file_with_options(path.as_ptr(), json.as_ptr()) };
+            assert!(doc.is_null());
+            assert_eq!(unhwp_last_error_kind(), UNHWP_ERROR_INVALID_ARGUMENT);
+        }
+        let json = CString::new(r#"{"extract_text":false}"#).unwrap();
+        let doc = unsafe { unhwp_parse_file_with_options(path.as_ptr(), json.as_ptr()) };
+        assert_eq!(unsafe { unhwp_section_count(doc) }, 2);
+        assert!(!take_string(unsafe { unhwp_to_text(doc) }).contains("Section zero"));
+        unsafe { unhwp_free_document(doc) };
     }
 
     /// A null return does not always mean failure: an absent title is not an error.

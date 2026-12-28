@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What the output leaves out, in one list**: `Document::omissions()`, `unhwp_omissions` in C, `omissions` in Python, `GetOmissions()` in C#
   and `omissions()` in JavaScript. An entry says why (`damaged`, `protected`: the encrypted body of a distribution document), how much, whether it was `lost` -- the document
   shows it and it could not be read -- and which option decides it. `unpdf`, `undoc` and `unhwp` report it in one shape.
+- **Parsing options from C, Python and C#.** A document with one unreadable section could only fail there; `error_mode: lenient` reads the
+  rest and `omissions` says what is gone. `unhwp_parse_file_with_options` and `unhwp_parse_bytes_with_options` take the options as JSON,
+  Python's `parse` and `parse_bytes` a `ParseOptions` in `parse_options`, C#'s `ParseFile` and `ParseBytes` a `ParseOptions`. The default stays strict.
 
 ### Fixed
 

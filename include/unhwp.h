@@ -117,6 +117,38 @@ UnhwpDocument* unhwp_parse_file(const char* path);
 UnhwpDocument* unhwp_parse_bytes(const uint8_t* data, size_t len);
 
 /**
+ * Parse a document from a file path, with options.
+ *
+ * `options_json` is NULL (the defaults) or a JSON object whose fields are all
+ * optional; an absent field keeps its default:
+ *
+ *   { "error_mode": "strict" | "lenient", "extract_text": bool,
+ *     "extract_resources": bool, "parallel": bool }
+ *
+ * Defaults: "strict", true, true, true. With "strict" a section that cannot be read
+ * fails the document; with "lenient" it is left out and unhwp_omissions() says so.
+ * An HWP 3.0 document has one body, and is always read strictly. A field the
+ * library does not know is an error, not ignored.
+ *
+ * @param path Path to the document file (UTF-8 encoded)
+ * @param options_json UTF-8, NUL-terminated JSON, or NULL
+ * @return Document handle, or NULL on error -- malformed options_json included
+ *         (UNHWP_ERROR_INVALID_ARGUMENT). Must be freed with unhwp_free_document().
+ */
+UnhwpDocument* unhwp_parse_file_with_options(const char* path, const char* options_json);
+
+/**
+ * Parse a document from a byte buffer, with options.
+ *
+ * @param data Pointer to document data
+ * @param len Length of data in bytes
+ * @param options_json As for unhwp_parse_file_with_options()
+ * @return Document handle or NULL on error. Must be freed with unhwp_free_document().
+ */
+UnhwpDocument* unhwp_parse_bytes_with_options(const uint8_t* data, size_t len,
+                                              const char* options_json);
+
+/**
  * Free a document handle.
  *
  * @param doc Document handle (may be NULL)

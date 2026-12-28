@@ -85,15 +85,16 @@ public class UnhwpDocument : IDisposable
     /// Parse a document from a file path.
     /// </summary>
     /// <param name="path">Path to the document file</param>
+    /// <param name="options">Parsing options; the library's defaults when omitted.</param>
     /// <returns>Parsed document</returns>
     /// <exception cref="UnhwpException">If parsing fails</exception>
     /// <exception cref="FileNotFoundException">If file doesn't exist</exception>
-    public static UnhwpDocument ParseFile(string path)
+    public static UnhwpDocument ParseFile(string path, ParseOptions? options = null)
     {
         if (!System.IO.File.Exists(path))
             throw new System.IO.FileNotFoundException($"File not found: {path}", path);
 
-        var handle = NativeMethods.unhwp_parse_file(path);
+        var handle = NativeMethods.unhwp_parse_file_with_options(path, options?.ToJson());
         if (handle == IntPtr.Zero)
             throw NativeFailure($"Failed to parse {path}");
 
@@ -104,15 +105,17 @@ public class UnhwpDocument : IDisposable
     /// Parse a document from a byte array.
     /// </summary>
     /// <param name="data">Document content as bytes</param>
+    /// <param name="options">Parsing options; the library's defaults when omitted.</param>
     /// <returns>Parsed document</returns>
     /// <exception cref="UnhwpException">If parsing fails</exception>
-    public static UnhwpDocument ParseBytes(byte[] data)
+    public static UnhwpDocument ParseBytes(byte[] data, ParseOptions? options = null)
     {
+        var optionsJson = options?.ToJson();
         var dataPtr = Marshal.AllocHGlobal(data.Length);
         try
         {
             Marshal.Copy(data, 0, dataPtr, data.Length);
-            var handle = NativeMethods.unhwp_parse_bytes(dataPtr, (UIntPtr)data.Length);
+            var handle = NativeMethods.unhwp_parse_bytes_with_options(dataPtr, (UIntPtr)data.Length, optionsJson);
             if (handle == IntPtr.Zero)
                 throw NativeFailure("Failed to parse bytes");
 
