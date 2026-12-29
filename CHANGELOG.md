@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The commands say when a document's text could not be read.** Of a distribution document, whose body is encrypted, they
+  wrote the notice the file holds in its place and nothing told it from the document. A line on standard error now does; the
+  exit code is still 0, and `convert --quiet` leaves the line out. `Document::omissions()` has it for a program.
+
 ## [0.29.0] - 2026-12-28
 
 ### Added

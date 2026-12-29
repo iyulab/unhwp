@@ -11,6 +11,7 @@ use std::io::{self, Write};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use unhwp::{
+    model::{Document, OmissionReason},
     parse_file, parse_file_streaming, render, ErrorMode, ParseEvent, RenderOptions,
     SectionMarkerStyle, SectionStreamOptions, TableFallback,
 };
@@ -397,6 +398,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
             pb.finish_and_clear();
             write_output(output.as_ref(), &markdown)?;
+            report_omissions(&doc);
 
             if let Some(ref path) = output {
                 println!(
@@ -422,6 +424,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
             pb.finish_and_clear();
             write_output(output.as_ref(), &text)?;
+            report_omissions(&doc);
 
             if let Some(ref path) = output {
                 println!(
@@ -454,6 +457,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
             pb.finish_and_clear();
             write_output(output.as_ref(), &json)?;
+            report_omissions(&doc);
 
             if let Some(ref path) = output {
                 println!(
@@ -524,6 +528,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             }
 
             pb.finish_and_clear();
+            report_omissions(&doc);
 
             if count > 0 {
                 println!(
@@ -647,6 +652,7 @@ fn cmd_convert(args: ConvertArgs) -> Result<(), Box<dyn std::error::Error>> {
     let mut mfw: Option<MultiFormatWriter> = None;
     let mut summary_result: Option<writer::WriteSummary> = None;
     let mut section_count_total: usize = 0;
+    let mut protected = false;
     let mut image_count: u32 = 0;
 
     // Carry errors out of the closure (FnMut cannot return Result)
@@ -671,6 +677,7 @@ fn cmd_convert(args: ConvertArgs) -> Result<(), Box<dyn std::error::Error>> {
                 image_map,
             } => {
                 section_count_total = section_count;
+                protected = metadata.is_distribution;
                 // Inject image map so streaming renderer resolves IDs to
                 // filenames with extensions (e.g. "image5" → "image5.bmp").
                 render_opts.image_id_map = image_map;
@@ -793,6 +800,11 @@ fn cmd_convert(args: ConvertArgs) -> Result<(), Box<dyn std::error::Error>> {
 
     let summary = summary_result.unwrap_or_default();
 
+    // The sections that could not be read were told of as they failed.
+    if protected && !quiet {
+        warn(PROTECTED);
+    }
+
     // Print summary
     println!("{}", "Conversion Complete".green().bold());
     println!("{}", "─".repeat(40));
@@ -835,6 +847,28 @@ fn cmd_convert(args: ConvertArgs) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// What the output of a distribution document is.
+const PROTECTED: &str = "the text of this distribution document is encrypted and was not read; \
+                         what is written is the notice the file holds in its place";
+
+/// Say on standard error what the output does not hold, so that a notice or a part of a document
+/// is not taken for the whole of it and piped output stays the document alone.
+fn report_omissions(doc: &Document) {
+    for omission in doc.omissions() {
+        match omission.reason {
+            OmissionReason::Protected => warn(PROTECTED),
+            _ => warn(&format!(
+                "{} section(s) of the document could not be read",
+                omission.count
+            )),
+        }
+    }
+}
+
+fn warn(message: &str) {
+    eprintln!("{}: {}", "Warning".yellow().bold(), message);
+}
+
 fn apply_cleanup(options: &mut RenderOptions, cleanup: Option<CleanupMode>) {
     if let Some(mode) = cleanup {
         match mode {
@@ -875,6 +909,7 @@ fn cmd_tables(
     tsv: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let doc = parse_file(input)?;
+    report_omissions(&doc);
 
     let (delimiter, extension) = if tsv { ('\t', "tsv") } else { (',', "csv") };
     let tables: Vec<(usize, usize, String)> = doc

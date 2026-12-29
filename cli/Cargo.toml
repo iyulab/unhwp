@@ -65,5 +65,7 @@ unparser-shared = { version = "0.13", default-features = false, features = ["cli
 [dev-dependencies]
 # Scratch directories for the CLI integration tests.
 tempfile = "3"
+# Builds the HWP 5.0 distribution document.
+cfb = "0.17"
 # Builds the HWPX the `tables` test reads, from the committed fixture.
 zip = { version = "9.0", default-features = false, features = ["deflate"] }
