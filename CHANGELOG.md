@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **What a form's cells say without words is in the JSON**: `background_color` of a table cell, which was always `null`, and a new
+  `has_diagonal` for one with a line drawn from corner to corner. Forms shade the cells that are not for the applicant and strike
+  through those to be left empty. Both are read from HWP 5 and HWPX. `TableCell` has a new public field, so code that builds one
+  field by field has to give it.
+
 ### Fixed
 
 - **Characters past U+FFFF are no longer lost from HWP 5 documents**: the boxed numbers of Hancom's own fonts (U+F02B1 and on),

@@ -15,7 +15,8 @@ pub const MAX_TABLE_NESTING: usize = 64;
 pub struct Table {
     /// Table rows
     pub rows: Vec<TableRow>,
-    /// Column widths (optional, in percentage or pixels)
+    /// Column widths, for a table built in code. The parsers leave it empty: the formats give a
+    /// width to every cell and none to a column.
     pub column_widths: Vec<ColumnWidth>,
     /// Whether the first row is a header
     pub has_header: bool,
@@ -190,8 +191,12 @@ pub struct TableCell {
     pub alignment: Alignment,
     /// Vertical alignment
     pub vertical_alignment: VerticalAlignment,
-    /// Background color (RGB hex)
+    /// The color the cell is filled with (`#RRGGBB`); `None` when it is not filled with a single
+    /// color. A form often shades the cells it is not for the applicant to fill in.
     pub background_color: Option<String>,
+    /// Whether a line is drawn through the cell from corner to corner: in a form, a cell that is
+    /// to be left empty.
+    pub has_diagonal: bool,
 }
 
 impl TableCell {

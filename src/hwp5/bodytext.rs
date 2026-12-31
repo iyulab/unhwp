@@ -703,11 +703,14 @@ fn parse_table_records_nested(
         // cells that are there account for it.
         while let Some((_, idx)) = next.next_if(|&(r, _)| r == row_idx) {
             let cell_data = &cells_data[idx];
+            let fill = styles.border_fill(cell_data.border_fill);
             row.cells.push(TableCell {
                 content: cell_data.paragraphs.clone(),
                 nested_tables: cell_data.nested_tables.clone(),
                 rowspan: cell_data.rowspan,
                 colspan: cell_data.colspan,
+                background_color: fill.and_then(|f| f.color.clone()),
+                has_diagonal: fill.is_some_and(|f| f.has_diagonal),
                 ..Default::default()
             });
         }
@@ -728,6 +731,8 @@ struct CellData {
     colspan: u32,
     row: u16,
     col: u16,
+    /// The id of its borders and background; 0 for none.
+    border_fill: u32,
 }
 
 /// Finds the end of a cell (next ListHeader at same level or lower level record)
@@ -769,6 +774,7 @@ fn parse_cell_content(
             colspan,
             row,
             col,
+            border_fill: 0,
         });
     }
 
@@ -784,7 +790,9 @@ fn parse_cell_content(
     // Offset 10-11: row - row address (UINT16)
     // Offset 12-13: colspan (UINT16)
     // Offset 14-15: rowspan (UINT16)
-    // Offset 16+: width, height, padding, etc.
+    // Offset 16-23: width, height (HWPUNIT)
+    // Offset 24-31: padding (4 x HWPUNIT16)
+    // Offset 32-33: border fill id (UINT16), from 1
     if data.len() >= 16 {
         // Parse col and row addresses
         col = u16::from_le_bytes([data[8], data[9]]);
@@ -799,6 +807,10 @@ fn parse_cell_content(
         colspan = colspan.clamp(1, MAX_COL_SPAN);
         rowspan = rowspan.clamp(1, MAX_ROW_SPAN);
     }
+
+    let border_fill = data
+        .get(32..34)
+        .map_or(0, |b| u32::from(u16::from_le_bytes([b[0], b[1]])));
 
     // Parse paragraphs within the cell
     // Process all remaining records - they belong to this cell
@@ -888,6 +900,7 @@ fn parse_cell_content(
         colspan,
         row,
         col,
+        border_fill,
     })
 }
 
@@ -1845,6 +1858,30 @@ mod tests {
 
         let halves = paragraph(&[0xD800, 0xAC00, 0xDC00], &[]);
         assert_eq!(halves.plain_text(), "\u{FFFD}가\u{FFFD}");
+    }
+
+    /// A cell names its borders and background by a number after its sizes and margins.
+    #[test]
+    fn a_cell_has_the_background_and_the_diagonal_it_names() {
+        let mut records = table_records(1, 2, &[(0, 0, 1), (0, 1, 1)]);
+        records[1].data.resize(47, 0);
+        records[1].data[32] = 2;
+        let mut styles = StyleRegistry::new();
+        styles.register_border_fill(
+            2,
+            crate::model::BorderFill {
+                color: Some("#D6D6D6".into()),
+                has_diagonal: true,
+            },
+        );
+        let table = parse_table_records(&records, &styles, &mut 0)
+            .unwrap()
+            .unwrap();
+        let cells = &table.rows[0].cells;
+        assert_eq!(cells[0].background_color.as_deref(), Some("#D6D6D6"));
+        assert!(cells[0].has_diagonal);
+        assert_eq!(cells[1].background_color, None);
+        assert!(!cells[1].has_diagonal);
     }
 
     /// A table record declaring `rows` × `cols`, at `level`.

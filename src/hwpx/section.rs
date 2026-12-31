@@ -31,10 +31,6 @@ struct RunAttrs {
     char_pr_id: Option<u32>,
 }
 
-/// Marker type for cell attributes (colspan/rowspan parsed from child elements).
-#[derive(Default)]
-struct CellAttrs;
-
 /// Section parser state machine.
 struct SectionParser<'a> {
     reader: Reader<&'a [u8]>,
@@ -802,8 +798,9 @@ impl<'a> SectionParser<'a> {
                     let name = get_local_name(&e);
 
                     if name == "tc" {
+                        let border_fill = get_attr_u32(&e, "borderFillIDRef");
                         buf.clear();
-                        let cell = self.parse_table_cell(CellAttrs)?;
+                        let cell = self.parse_table_cell(border_fill)?;
                         row.cells.push(cell);
                     }
                 }
@@ -824,7 +821,7 @@ impl<'a> SectionParser<'a> {
     }
 
     /// Parses a <hp:tc> table cell element.
-    fn parse_table_cell(&mut self, _attrs: CellAttrs) -> Result<TableCell> {
+    fn parse_table_cell(&mut self, border_fill: Option<u32>) -> Result<TableCell> {
         let mut rowspan: u32 = 1;
         let mut colspan: u32 = 1;
         let mut paragraphs: Vec<Paragraph> = Vec::new();
@@ -887,6 +884,10 @@ impl<'a> SectionParser<'a> {
         let mut cell = TableCell::merged(rowspan, colspan);
         cell.content = paragraphs;
         cell.nested_tables = nested_tables;
+        if let Some(fill) = border_fill.and_then(|id| self.styles.border_fill(id)) {
+            cell.background_color = fill.color.clone();
+            cell.has_diagonal = fill.has_diagonal;
+        }
         Ok(cell)
     }
 }
@@ -1422,6 +1423,54 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_cell_has_the_background_and_the_diagonal_of_the_header() {
+        let fill = |id: u32, slash: &str, line: &str, color: &str| {
+            format!(
+                r##"<hh:borderFill id="{id}"><hh:slash type="{slash}" Crooked="0"/><hh:backSlash type="NONE"/><hh:diagonal type="{line}" width="0.1 mm" color="#000000"/><hc:fillBrush><hc:winBrush faceColor="{color}" hatchColor="#999999" alpha="0"/></hc:fillBrush></hh:borderFill>"##
+            )
+        };
+        let styles = styles_of(&format!(
+            "<hh:head xmlns:hh=\"x\" xmlns:hc=\"y\"><hh:borderFills>{}{}{}</hh:borderFills></hh:head>",
+            fill(1, "CENTER", "SOLID", "#d6d6d6"),
+            fill(2, "NONE", "SOLID", "none"),
+            fill(3, "CENTER", "NONE", "#FFFFFF"),
+        ));
+        let cell = |id: u32| {
+            format!(
+                "<hp:tc borderFillIDRef=\"{id}\"><hp:subList>{}</hp:subList></hp:tc>",
+                paragraph_xml(0, "a")
+            )
+        };
+        let xml = format!(
+            "<hs:sec xmlns:hp=\"x\"><hp:p><hp:run><hp:tbl><hp:tr>{}{}{}</hp:tr></hp:tbl></hp:run></hp:p></hs:sec>",
+            cell(1),
+            cell(2),
+            cell(3)
+        );
+        let section = parse_section(&xml, 0, &styles).unwrap();
+        let Some(Block::Table(table)) = section
+            .content
+            .iter()
+            .find(|b| matches!(b, Block::Table(_)))
+        else {
+            panic!("expected a table");
+        };
+        let read: Vec<_> = table.rows[0]
+            .cells
+            .iter()
+            .map(|c| (c.background_color.as_deref(), c.has_diagonal))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Some("#D6D6D6"), true),
+                (None, false),
+                (Some("#FFFFFF"), false)
+            ]
+        );
     }
 
     #[test]

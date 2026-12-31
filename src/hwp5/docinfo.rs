@@ -5,8 +5,8 @@
 use super::record::{Record, RecordIterator, TagId};
 use crate::error::Result;
 use crate::model::{
-    outline_heading_level, Alignment, HeadKind, NumberLevel, NumberShape, Numbering, ParaHead,
-    ParagraphStyle, StyleRegistry, TextStyle, NUMBERING_LEVELS,
+    outline_heading_level, Alignment, BorderFill, HeadKind, NumberLevel, NumberShape, Numbering,
+    ParaHead, ParagraphStyle, StyleRegistry, TextStyle, NUMBERING_LEVELS,
 };
 
 // ============================================================================
@@ -103,6 +103,7 @@ pub fn parse_docinfo(data: &[u8], registry: &mut StyleRegistry) -> Result<()> {
     let mut styles: Vec<StyleData> = Vec::with_capacity(32);
     let mut numberings: Vec<Numbering> = Vec::new();
     let mut bullets: Vec<Option<char>> = Vec::new();
+    let mut border_fills = 0;
 
     for record in RecordIterator::new(data) {
         let record = record?;
@@ -143,6 +144,10 @@ pub fn parse_docinfo(data: &[u8], registry: &mut StyleRegistry) -> Result<()> {
             }
             TagId::Bullet => {
                 bullets.push(parse_bullet(&record));
+            }
+            TagId::BorderFill => {
+                border_fills += 1;
+                registry.register_border_fill(border_fills, parse_border_fill(record.data()));
             }
             _ => {
                 // Skip other records
@@ -532,6 +537,36 @@ fn parse_bullet(record: &Record) -> Option<char> {
     char::from_u32(u32::from(unit))
 }
 
+/// Parses HWPTAG_BORDER_FILL record: what of it a table cell shows besides its borders.
+///
+/// - Offset 0-1: attributes; bits 2-4 the shape of the diagonal from one corner, 5-7 from the other
+/// - Offset 2-25: the four borders (type u8, width u8, COLORREF)
+/// - Offset 26-31: the diagonal, likewise. A shape whose line is of type 0 (none) is not drawn
+/// - Offset 32-35: kinds of fill; bit 0 is a single color
+/// - Offset 36-39: that color (COLORREF; its high byte is set for no color)
+fn parse_border_fill(data: &[u8]) -> BorderFill {
+    const DIAGONALS: u16 = 0b1111_1100;
+    let word = |at: usize| {
+        data.get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let shape = data
+        .get(..2)
+        .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    let color = word(32)
+        .filter(|kinds| kinds & 1 != 0)
+        .and_then(|_| word(36))
+        .filter(|color| color >> 24 == 0)
+        .map(|color| {
+            let [red, green, blue, _] = color.to_le_bytes();
+            format!("#{red:02X}{green:02X}{blue:02X}")
+        });
+    BorderFill {
+        color,
+        has_diagonal: shape & DIAGONALS != 0 && data.get(26).is_some_and(|&line| line != 0),
+    }
+}
+
 /// Parses HWPTAG_STYLE record.
 ///
 /// Style records define named styles that reference CharShape and ParaShape by index.
@@ -696,6 +731,46 @@ fn parse_bindata_record(record: &Record) -> Option<(u16, String)> {
 mod tests {
     use super::*;
     use crate::hwp5::record::{Record, RecordHeader, TagId};
+
+    fn bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// Records as the word processor writes them: grey cells, plain ones, and two whose shape has
+    /// a diagonal, the first with a line for it and the second with none.
+    #[test]
+    fn a_border_fill_gives_its_color_and_a_diagonal_that_is_drawn() {
+        let read = |hex: &str| {
+            let fill = parse_border_fill(&bytes(hex));
+            (fill.color, fill.has_diagonal)
+        };
+        let sides = "010100000000".repeat(4);
+        assert_eq!(
+            read("000001017f7f7f0001017f7f7f0001017f7f7f0001017f7f7f0001000000000001000000f3f3f30000000000ffffffff0000000000"),
+            (Some("#F3F3F3".to_string()), false)
+        );
+        assert_eq!(
+            read(&format!("0000{sides}0100000000000000000000000000")),
+            (None, false)
+        );
+        assert_eq!(
+            read(&format!("0800{sides}0100000000000000000000000000")),
+            (None, true)
+        );
+        assert_eq!(
+            read(&format!("0800{sides}0001000000000000000000000000")),
+            (None, false)
+        );
+        // Red comes first in the record; a color whose high byte is set is none.
+        let filled =
+            |color: &str| format!("0000{sides}01000000000001000000{color}00000000ffffffff");
+        assert_eq!(read(&filled("11223300")).0, Some("#112233".to_string()));
+        assert_eq!(read(&filled("ffffffff")).0, None);
+        assert_eq!(read("0800"), (None, false));
+    }
 
     /// Builds a minimal CharShape binary payload with the given properties bitmask.
     ///

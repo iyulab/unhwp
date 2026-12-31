@@ -387,7 +387,8 @@ let json = doc.raw_content();
 // - metadata: title, author, created, modified
 // - sections: paragraphs, tables
 // - styles: bold, italic, underline, font, color
-// - tables: rows, cells, colspan, rowspan
+// - tables: rows, cells, colspan, rowspan, and what a form says without words:
+//   background_color ("#D6D6D6") and has_diagonal (a cell struck through)
 // - images, equations, links
 ```
 

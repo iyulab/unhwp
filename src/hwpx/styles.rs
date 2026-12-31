@@ -6,8 +6,8 @@
 
 use crate::error::Result;
 use crate::model::{
-    outline_heading_level, Alignment, HeadKind, ListStyle, NumberLevel, NumberShape, Numbering,
-    ParaHead, ParagraphStyle, StyleRegistry, TextStyle, NUMBERING_LEVELS,
+    outline_heading_level, Alignment, BorderFill, HeadKind, ListStyle, NumberLevel, NumberShape,
+    Numbering, ParaHead, ParagraphStyle, StyleRegistry, TextStyle, NUMBERING_LEVELS,
 };
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -29,6 +29,10 @@ pub fn parse_styles(xml: &str, registry: &mut StyleRegistry) -> Result<()> {
     // still to come (`hh:paraHead`).
     let mut current_numbering: Option<(u32, Vec<NumberLevel>)> = None;
     let mut pending_level: Option<(usize, NumberLevel)> = None;
+    // The borders and background being read (`hh:borderFill`), and whether a line is drawn for
+    // the diagonals its shape has.
+    let mut current_fill: Option<(u32, BorderFill)> = None;
+    let mut draws_diagonal = false;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -80,6 +84,31 @@ pub fn parse_styles(xml: &str, registry: &mut StyleRegistry) -> Result<()> {
                             get_string_attr(&e, "char").and_then(|c| c.chars().next())
                         {
                             registry.register_bullet(get_id_attr(&e), bullet);
+                        }
+                    }
+
+                    // Borders and backgrounds: `hh:borderFill id`, with a `hh:slash` and a
+                    // `hh:backSlash` for the shapes of the diagonals, a `hh:diagonal` for their
+                    // line and a `hc:winBrush` for a fill of one color.
+                    "borderFill" if !in_char_properties && !in_para_properties => {
+                        current_fill = Some((get_id_attr(&e), BorderFill::default()));
+                        draws_diagonal = false;
+                    }
+                    "slash" | "backSlash" => {
+                        if let Some((_, fill)) = current_fill.as_mut() {
+                            fill.has_diagonal |=
+                                get_string_attr(&e, "type").is_some_and(|shape| shape != "NONE");
+                        }
+                    }
+                    "diagonal" => {
+                        draws_diagonal =
+                            get_string_attr(&e, "type").is_some_and(|line| line != "NONE");
+                    }
+                    "winBrush" => {
+                        if let Some((_, fill)) = current_fill.as_mut() {
+                            fill.color = get_string_attr(&e, "faceColor")
+                                .filter(|color| color.len() == 7 && color.starts_with('#'))
+                                .map(|color| color.to_ascii_uppercase());
                         }
                     }
 
@@ -288,6 +317,12 @@ pub fn parse_styles(xml: &str, registry: &mut StyleRegistry) -> Result<()> {
                 let name = local_name.as_ref();
 
                 match name {
+                    "borderFill" => {
+                        if let Some((id, mut fill)) = current_fill.take() {
+                            fill.has_diagonal &= draws_diagonal;
+                            registry.register_border_fill(id, fill);
+                        }
+                    }
                     "paraHead" => finish_level(&mut current_numbering, &mut pending_level),
                     "numbering" if current_numbering.is_some() => {
                         finish_level(&mut current_numbering, &mut pending_level);

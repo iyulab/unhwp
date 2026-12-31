@@ -142,6 +142,15 @@ pub struct NamedStyle {
     pub char_shape_id: u32,
 }
 
+/// What the borders and the background of a table cell say about it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct BorderFill {
+    /// The color it is filled with (`#RRGGBB`); `None` when it is not filled with one.
+    pub color: Option<String>,
+    /// Whether a line is drawn from corner to corner.
+    pub has_diagonal: bool,
+}
+
 /// Style registry for resolving style references.
 ///
 /// The maps are ordered, so a document serializes to the same JSON every time.
@@ -166,6 +175,9 @@ pub struct StyleRegistry {
     /// Bullet characters by ID (from 1)
     #[serde(skip)]
     pub bullets: BTreeMap<u32, char>,
+    /// Borders and backgrounds by ID (from 1), for table cells to refer to
+    #[serde(skip)]
+    pub(crate) border_fills: BTreeMap<u32, BorderFill>,
 }
 
 impl StyleRegistry {
@@ -212,6 +224,16 @@ impl StyleRegistry {
     /// Gets a bullet character by ID.
     pub fn bullet(&self, id: u32) -> Option<char> {
         self.bullets.get(&id).copied()
+    }
+
+    /// Registers what a table cell may be bordered and filled with.
+    pub(crate) fn register_border_fill(&mut self, id: u32, fill: BorderFill) {
+        self.border_fills.insert(id, fill);
+    }
+
+    /// Gets a cell's borders and background by ID.
+    pub(crate) fn border_fill(&self, id: u32) -> Option<&BorderFill> {
+        self.border_fills.get(&id)
     }
 
     /// Registers a BinData index to filename mapping.
