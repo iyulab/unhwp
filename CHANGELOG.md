@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Characters past U+FFFF are no longer lost from HWP 5 documents**: the boxed numbers of Hancom's own fonts (U+F02B1 and on),
+  rarer Chinese characters and emoji went without a trace. Half of such a character alone, which only a damaged file has, now comes
+  out as U+FFFD.
+
 ## [0.29.1] - 2026-12-30
 
 ### Fixed

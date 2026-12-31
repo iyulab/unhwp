@@ -1359,10 +1359,17 @@ fn parse_para_text(
             }
 
             _ => {
-                // Regular character (code >= 0x20)
-                if let Some(c) = char::from_u32(ch as u32) {
-                    context.push_char(c);
+                // Regular character (code >= 0x20). One past U+FFFF is two units, and takes the
+                // place of the first; half of a pair alone is no character, and says so.
+                let next = data.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+                let c = match char::decode_utf16([ch].into_iter().chain(next)).next() {
+                    Some(Ok(c)) => c,
+                    _ => char::REPLACEMENT_CHARACTER,
+                };
+                if c.len_utf16() == 2 {
+                    i += 2;
                 }
+                context.push_char(c);
             }
         }
     }
@@ -1799,6 +1806,45 @@ mod tests {
         };
         assert_eq!(table.rows.len(), 1);
         assert_eq!(table.rows[0].cells[0].plain_text(), "cell");
+    }
+
+    /// A character past U+FFFF is two units of the text, and the ones after it keep their places;
+    /// half of one alone is marked.
+    #[test]
+    fn a_character_of_two_units_is_one_character() {
+        let paragraph = |units: &[u16], shapes: &[(u32, u32)]| {
+            let text: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+            let mut stream = make_record(TagId::ParaHeader as u16, 0, &[0u8; 8]);
+            stream.extend(make_record(TagId::ParaText as u16, 1, &text));
+            let shapes: Vec<u8> = shapes
+                .iter()
+                .flat_map(|(at, id)| [at.to_le_bytes(), id.to_le_bytes()].concat())
+                .collect();
+            stream.extend(make_record(TagId::ParaCharShape as u16, 1, &shapes));
+            let mut styles = StyleRegistry::new();
+            styles.register_char_style(0, TextStyle::new());
+            styles.register_char_style(1, TextStyle::bold());
+            let section = parse_section(&stream, 0, &styles, &mut 0).unwrap();
+            let crate::model::Block::Paragraph(paragraph) = section.content[0].clone() else {
+                panic!("expected a paragraph");
+            };
+            paragraph
+        };
+        let units: Vec<u16> = "\u{F02B1}가\u{20000}나".encode_utf16().collect();
+        let read = paragraph(&units, &[(0, 0), (5, 1)]);
+        assert_eq!(read.plain_text(), "\u{F02B1}가\u{20000}나");
+        let bold: String = read
+            .content
+            .iter()
+            .filter_map(|item| match item {
+                InlineContent::Text(run) if run.style.bold => Some(run.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bold, "나");
+
+        let halves = paragraph(&[0xD800, 0xAC00, 0xDC00], &[]);
+        assert_eq!(halves.plain_text(), "\u{FFFD}가\u{FFFD}");
     }
 
     /// A table record declaring `rows` × `cols`, at `level`.
