@@ -485,6 +485,8 @@ merged cell's text in its first cell and leaves the cells it spans empty; `Table
 writes an HTML table with `rowspan` and `colspan`; `TableFallback::Repeat` writes a Markdown
 table with the merged cell's text in every cell it spans, so each row reads on its own -- for
 output that is split into rows or chunks before it is read, as in search indexes and retrieval.
+A form made mostly of merged cells keeps its layout only in HTML, which is the one to give a
+language model.
 
 ## C# / .NET Integration
 
