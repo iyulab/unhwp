@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2027-01-01
+
 ### Added
 
 - **What a form's cells say without words is in the JSON**: `background_color` of a table cell, which was always `null`, and a new
@@ -1243,7 +1245,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `thiserror` for error types
 - `bytes` for buffer handling
 
-[Unreleased]: https://github.com/iyulab/unhwp/compare/v0.29.1...HEAD
+[Unreleased]: https://github.com/iyulab/unhwp/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/iyulab/unhwp/compare/v0.29.1...v0.30.0
 [0.29.1]: https://github.com/iyulab/unhwp/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/iyulab/unhwp/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/iyulab/unhwp/compare/v0.27.0...v0.28.0
