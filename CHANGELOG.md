@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A box or a single row in a table cell is written in the cell.** As elsewhere it is written as text and not as a table, but it
+  came after the whole table, so the cell was empty and nothing said which one the text was of. A nested table with rows and
+  columns still follows the one that holds it.
+
 ## [0.30.0] - 2027-01-01
 
 ### Added

@@ -89,6 +89,12 @@ impl Table {
         }
     }
 
+    /// The tables nested in the cells of this one, without those nested in them in turn.
+    pub(crate) fn nested_tables(&self) -> impl Iterator<Item = &Table> {
+        let cells = self.rows.iter().flat_map(|row| &row.cells);
+        cells.flat_map(|cell| &cell.nested_tables)
+    }
+
     /// Returns true if this table has any merged cells.
     pub fn has_merged_cells(&self) -> bool {
         self.rows.iter().any(|row| {

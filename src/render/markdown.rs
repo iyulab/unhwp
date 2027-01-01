@@ -727,17 +727,32 @@ impl MarkdownRenderer {
     ///
     /// Markdown has no table inside a table cell, so the cell holds its own text and a nested
     /// table follows the one that holds it -- depth first, the order
-    /// [`Table::with_nested_tables`] lists them in.
+    /// [`Table::with_nested_tables`] lists them in. A nested table that is written as text
+    /// ([`is_text`](Self::is_text)) is part of the cell instead, unless the holder is text itself.
     fn render_table(&self, table: &Table, output: &mut String) {
         self.open_items.borrow_mut().close_all();
         self.render_table_body(table, output);
-        for row in &table.rows {
-            for cell in &row.cells {
-                for nested in &cell.nested_tables {
-                    self.render_table(nested, output);
-                }
+        self.render_nested_tables(table, !self.is_text(table), output);
+    }
+
+    /// Renders the tables nested in the cells of `table`, those its cells hold as text
+    /// (`in_cells`) aside.
+    fn render_nested_tables(&self, table: &Table, in_cells: bool, output: &mut String) {
+        for nested in table.nested_tables() {
+            if in_cells && self.is_text(nested) {
+                self.render_nested_tables(nested, in_cells, output);
+            } else {
+                self.render_table(nested, output);
             }
         }
+    }
+
+    /// Whether `table` is written as text: a single row, which is a decorative box as a rule, or
+    /// a stack of cells over the whole width, which holds no columns.
+    fn is_text(&self, table: &Table) -> bool {
+        let as_html =
+            table.has_merged_cells() && self.options.table_fallback == TableFallback::Html;
+        !as_html && (table.rows.len() == 1 || is_stack(table))
     }
 
     /// Renders a table without the tables nested in its cells.
@@ -750,9 +765,11 @@ impl MarkdownRenderer {
         // unaffected: there is nothing to fall back from.
         if table.has_merged_cells() && self.options.table_fallback == TableFallback::Html {
             ensure_blank_line(output);
-            output.push_str(&render_table_html(table, &mut |item| {
-                self.note_reference(item)
-            }));
+            output.push_str(&render_table_html(
+                table,
+                &|nested| self.is_text(nested),
+                &mut |item| self.note_reference(item),
+            ));
             output.push_str("\n\n");
             return;
         }
@@ -778,10 +795,7 @@ impl MarkdownRenderer {
 
         // A table whose every row is one cell spanning the whole width holds no columns: it
         // is a stack of text blocks (a boxed title, a run of notes), written as such.
-        let total_cols = table.column_count();
-        let is_full_span =
-            |row: &TableRow| row.cells.len() == 1 && row.cells[0].colspan as usize >= total_cols;
-        if total_cols > 0 && table.rows.iter().all(is_full_span) {
+        if is_stack(table) {
             for row in &table.rows {
                 let text = self.render_cell_content(&row.cells[0]);
                 let trimmed = text.trim();
@@ -830,7 +844,7 @@ impl MarkdownRenderer {
                     Some(cell) => {
                         let text = rendered
                             .entry(std::ptr::from_ref(*cell))
-                            .or_insert_with(|| self.render_cell_content(cell).trim().to_string());
+                            .or_insert_with(|| self.render_cell(cell).trim().to_string());
                         row_output.push_str(&format!(" {text} |"));
                     }
                     None => row_output.push_str(" |"),
@@ -863,6 +877,20 @@ impl MarkdownRenderer {
         }
 
         output.push('\n');
+    }
+
+    /// Renders a cell with the tables nested in it that are written as text, a line for each row.
+    fn render_cell(&self, cell: &TableCell) -> String {
+        let mut lines = vec![self.render_cell_content(cell)];
+        for nested in cell.nested_tables.iter().filter(|t| self.is_text(t)) {
+            for row in &nested.rows {
+                let cells = row.cells.iter().map(|cell| self.render_cell(cell));
+                let cells: Vec<String> = cells.filter(|text| !text.is_empty()).collect();
+                lines.push(cells.join(" "));
+            }
+        }
+        lines.retain(|line| !line.is_empty());
+        lines.join("<br>")
     }
 
     /// Renders the content of a table cell, including all inline content types
@@ -1062,7 +1090,13 @@ fn escape_yaml(text: &str) -> String {
 /// Cell text is the plain text of the cell, not its Markdown: emphasis markers inside an
 /// HTML block are not rendered by most Markdown processors, so emitting them would read as
 /// literal asterisks. This matches what the sibling OOXML renderer does for the same case.
-fn render_table_html(table: &Table, note: &mut dyn FnMut(&InlineContent) -> String) -> String {
+///
+/// A cell holds the nested tables that `is_text` says are written as text, a line for each row.
+fn render_table_html(
+    table: &Table,
+    is_text: &dyn Fn(&Table) -> bool,
+    note: &mut dyn FnMut(&InlineContent) -> String,
+) -> String {
     let mut html = String::from("<table>\n");
     for row in &table.rows {
         html.push_str("  <tr>\n");
@@ -1075,13 +1109,43 @@ fn render_table_html(table: &Table, note: &mut dyn FnMut(&InlineContent) -> Stri
             if cell.rowspan > 1 {
                 attrs.push_str(&format!(" rowspan=\"{}\"", cell.rowspan));
             }
-            let text = escape_html(&cell.text_with_notes(note));
+            let text = escape_html(&cell_text(cell, is_text, note));
             html.push_str(&format!("    <{tag}{attrs}>{text}</{tag}>\n"));
         }
         html.push_str("  </tr>\n");
     }
     html.push_str("</table>");
     html
+}
+
+/// The plain text of a cell and of the nested tables in it that `is_text` says are text.
+fn cell_text(
+    cell: &TableCell,
+    is_text: &dyn Fn(&Table) -> bool,
+    note: &mut dyn FnMut(&InlineContent) -> String,
+) -> String {
+    let mut text = cell.text_with_notes(note);
+    for nested in cell.nested_tables.iter().filter(|t| is_text(t)) {
+        for row in &nested.rows {
+            let cells = row.cells.iter().map(|cell| cell_text(cell, is_text, note));
+            let cells: Vec<String> = cells.filter(|text| !text.trim().is_empty()).collect();
+            if !cells.is_empty() {
+                if !text.trim().is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&cells.join(" "));
+            }
+        }
+    }
+    text
+}
+
+/// Whether every row of `table` is one cell over the whole width.
+fn is_stack(table: &Table) -> bool {
+    let columns = table.column_count();
+    let is_full_span =
+        |row: &TableRow| row.cells.len() == 1 && row.cells[0].colspan as usize >= columns;
+    columns > 0 && table.rows.iter().all(is_full_span)
 }
 
 /// The blank line Markdown needs before a block. Shared by the table paths so the HTML
@@ -2392,13 +2456,15 @@ mod table_cell_content_tests {
     }
 
     fn render_table_alone(table: Table) -> String {
+        render_table_with(RenderOptions::default(), table)
+    }
+
+    fn render_table_with(options: RenderOptions, table: Table) -> String {
         let mut doc = Document::new();
         let mut section = Section::new(0);
         section.content.push(Block::Table(table));
         doc.sections.push(section);
-        MarkdownRenderer::new(RenderOptions::default())
-            .render(&doc)
-            .unwrap()
+        MarkdownRenderer::new(options).render(&doc).unwrap()
     }
 
     #[test]
@@ -2423,6 +2489,59 @@ mod table_cell_content_tests {
             "nested table follows its holder: {result}"
         );
         assert!(result.contains("| a1 | b1 |"), "got: {result}");
+    }
+
+    fn one_row(cells: &[&str]) -> Table {
+        let mut row = TableRow::new();
+        row.cells = cells.iter().map(|text| TableCell::text(*text)).collect();
+        Table {
+            rows: vec![row],
+            column_widths: vec![],
+            has_header: false,
+        }
+    }
+
+    #[test]
+    fn a_nested_table_of_one_row_is_text_of_its_cell() {
+        let result = render_table_alone(holder("", vec![one_row(&["from", "to"])]));
+        assert!(result.contains("| from to | side |"), "got: {result}");
+        let result = render_table_alone(holder("outer", vec![one_row(&["boxed"])]));
+        assert!(
+            result.contains("| outer<br>boxed | side |"),
+            "got: {result}"
+        );
+        assert_eq!(result.matches("boxed").count(), 1, "got: {result}");
+    }
+
+    #[test]
+    fn a_nested_table_of_one_row_is_text_of_its_cell_in_html() {
+        let mut table = holder("outer", vec![one_row(&["from", "to"])]);
+        table.rows[1].cells[0].colspan = 2;
+        table.rows[1].cells.pop();
+        let options = RenderOptions::default().with_table_fallback(TableFallback::Html);
+        let result = render_table_with(options, table);
+        assert!(result.contains("<td>outer\nfrom to</td>"), "got: {result}");
+        assert_eq!(result.matches("from").count(), 1, "got: {result}");
+    }
+
+    #[test]
+    fn what_a_box_holds_follows_it() {
+        let mut inner = one_row(&["a", "b"]);
+        inner.rows.push(one_row(&["c", "d"]).rows.remove(0));
+        let mut boxed = one_row(&["caption"]);
+        boxed.rows[0].cells[0].nested_tables = vec![inner];
+        // In a table the box is its cell's text, and the table in the box comes after both.
+        let result = render_table_alone(holder("", vec![boxed.clone()]));
+        assert!(result.contains("| caption | side |"), "got: {result}");
+        assert!(result.contains("| c | d |"), "got: {result}");
+        // A box that frames others keeps each of them a paragraph.
+        let mut frame = one_row(&["title"]);
+        frame.rows[0].cells[0].nested_tables = vec![boxed];
+        let result = render_table_alone(frame);
+        assert!(
+            result.contains("title\n\ncaption\n\n| a | b |"),
+            "got: {result}"
+        );
     }
 
     #[test]
