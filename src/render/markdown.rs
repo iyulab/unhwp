@@ -1109,7 +1109,7 @@ fn render_table_html(
             if cell.rowspan > 1 {
                 attrs.push_str(&format!(" rowspan=\"{}\"", cell.rowspan));
             }
-            let text = escape_html(&cell_text(cell, is_text, note));
+            let text = escape_html(&without_blank_lines(&cell_text(cell, is_text, note)));
             html.push_str(&format!("    <{tag}{attrs}>{text}</{tag}>\n"));
         }
         html.push_str("  </tr>\n");
@@ -1159,6 +1159,13 @@ fn ensure_blank_line(output: &mut String) {
     } else {
         output.push_str("\n\n");
     }
+}
+
+/// `text` without its blank lines, which would end the HTML of a table in Markdown: the rest of
+/// it would be read as Markdown again.
+fn without_blank_lines(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines.join("\n")
 }
 
 fn escape_html(text: &str) -> String {
@@ -2522,6 +2529,21 @@ mod table_cell_content_tests {
         let result = render_table_with(options, table);
         assert!(result.contains("<td>outer\nfrom to</td>"), "got: {result}");
         assert_eq!(result.matches("from").count(), 1, "got: {result}");
+    }
+
+    #[test]
+    fn an_empty_paragraph_does_not_end_an_html_table() {
+        let mut cell = TableCell::text("first");
+        cell.content.push(Paragraph::new());
+        cell.content.push(Paragraph::text("second"));
+        cell.colspan = 2;
+        let mut row = TableRow::new();
+        row.cells = vec![cell];
+        let mut table = holder("outer", vec![]);
+        table.rows.push(row);
+        let options = RenderOptions::default().with_table_fallback(TableFallback::Html);
+        let result = render_table_with(options, table);
+        assert!(result.contains(">first\nsecond</td>"), "got: {result}");
     }
 
     #[test]
