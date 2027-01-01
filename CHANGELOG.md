@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.1] - 2027-01-02
+
 ### Fixed
 
 - **A box or a single row in a table cell is written in the cell.** As elsewhere it is written as text and not as a table, but it
@@ -1253,7 +1255,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `thiserror` for error types
 - `bytes` for buffer handling
 
-[Unreleased]: https://github.com/iyulab/unhwp/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/iyulab/unhwp/compare/v0.30.1...HEAD
+[0.30.1]: https://github.com/iyulab/unhwp/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/iyulab/unhwp/compare/v0.29.1...v0.30.0
 [0.29.1]: https://github.com/iyulab/unhwp/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/iyulab/unhwp/compare/v0.28.0...v0.29.0
